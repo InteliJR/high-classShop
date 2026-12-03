@@ -20,7 +20,7 @@ import {
   removeAdvisor,
   type AdvisorRecord,
 } from "../../services/advisor.service";
-import { applyDocumentMask, applyRgMask, applyPhoneMask, stripFormatting } from "../../utils/mask";
+import { applyDocumentMask, applyRgMask, applyPhoneMask, formatPhone, stripFormatting } from "../../utils/mask";
 
 /**
  * CustomerProfilePage
@@ -56,6 +56,10 @@ export default function CustomerProfilePage() {
     phone: "",
     calendly_url: "",
   });
+  // Telefone como foi carregado (já formatado). Se o usuário não mexer no
+  // campo, o telefone não é reenviado: um valor legado fora do padrão
+  // (ex.: "+1 ...") não é reescrito como número brasileiro ao salvar o resto.
+  const [loadedPhone, setLoadedPhone] = useState("");
 
   // Password form state
   const [passwordForm, setPasswordForm] = useState({
@@ -84,12 +88,17 @@ export default function CustomerProfilePage() {
       setLoading(true);
       try {
         const userData = await getUserById(user.id);
+        // formatPhone, não applyPhoneMask: a máscara de digitação corta em
+        // 11 dígitos e mostrava "5511987654321" como "(55) 11987-6543" — e
+        // salvar o perfil gravava esse número errado.
+        const phone = formatPhone(userData.phone);
+        setLoadedPhone(phone);
         setFormData({
           name: userData.name || "",
           surname: userData.surname || "",
           cpf: userData.cpf ? applyDocumentMask(userData.cpf) : "",
           rg: userData.rg ? applyRgMask(userData.rg) : "",
-          phone: userData.phone ? applyPhoneMask(userData.phone) : "",
+          phone,
           calendly_url: userData.calendly_url || "",
         });
       } catch (err) {
@@ -257,7 +266,7 @@ export default function CustomerProfilePage() {
       };
 
       const cleanPhone = stripFormatting(formData.phone);
-      if (cleanPhone) {
+      if (cleanPhone && formData.phone !== loadedPhone) {
         dataToUpdate.phone = cleanPhone;
       }
 
@@ -268,6 +277,7 @@ export default function CustomerProfilePage() {
       }
 
       await updateUser(user.id, dataToUpdate);
+      if (dataToUpdate.phone) setLoadedPhone(formData.phone);
       setSuccess("Dados atualizados com sucesso!");
     } catch (err: any) {
       if (err.response?.status === 409) {

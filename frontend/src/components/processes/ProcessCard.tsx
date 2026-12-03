@@ -25,6 +25,7 @@ import CopyableContact from "./CopyableContact";
 import SpecialistContactCard from "./SpecialistContactCard";
 import AppointmentDateTimeModal from "../appointments/AppointmentDateTimeModal";
 import { buildWhatsAppHref } from "../../lib/whatsapp";
+import { formatPhone } from "../../utils/mask";
 import { getContextualStatusMessage } from "../../utils/processStatusMessages";
 import {
   getProcessCompletionReason,
@@ -155,7 +156,7 @@ export default function ProcessCard({
   const counterpart = isClientView ? process.specialist : process.client;
   const counterpartLabel = isClientView ? "especialista" : "cliente";
   const counterpartEmail = counterpart?.email?.trim() || null;
-  const counterpartPhone = counterpart?.phone?.trim() || null;
+  const counterpartPhone = formatPhone(counterpart?.phone) || null;
   const whatsAppHref = counterpartPhone ? buildWhatsAppHref(counterpartPhone) : null;
   const isAppointmentConfirmed =
     process.appointment_status === "SCHEDULED" ||
