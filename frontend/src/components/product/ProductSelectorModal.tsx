@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   X,
@@ -11,15 +11,17 @@ import {
   CheckCircle2,
   AlertCircle,
 } from "lucide-react";
-import { getCars } from "../../services/cars.service";
-import { getBoats } from "../../services/boats.service";
-import { getAircrafts } from "../../services/aircrafts.service";
 import {
   assignProductToProcess,
   type Process,
 } from "../../services/processes.service";
-import type { ProductCurrency, SpecialityType } from "../../types/types";
+import type {
+  Product,
+  ProductCurrency,
+  SpecialityType,
+} from "../../types/types";
 import { formatCurrency } from "../../lib/currency";
+import { useActiveProductSearch } from "../../hooks/useActiveProductSearch";
 import Button from "../ui/button";
 
 interface ProductSelectorModalProps {
@@ -31,13 +33,7 @@ interface ProductSelectorModalProps {
   specialistSpeciality: SpecialityType;
 }
 
-type ModalState =
-  | "initial"
-  | "loading"
-  | "selecting"
-  | "assigning"
-  | "success"
-  | "error";
+type ModalState = "selecting" | "assigning" | "success" | "error";
 
 interface ProductItem {
   id: string;
@@ -50,9 +46,28 @@ interface ProductItem {
   imageUrl?: string;
 }
 
+const PRODUCTS_PER_PAGE = 20;
+
+function toProductItem(product: Product, type: SpecialityType): ProductItem {
+  return {
+    id: product.id,
+    type,
+    marca: product.marca,
+    modelo: product.modelo,
+    valor: product.valor,
+    currency: product.currency,
+    ano: product.ano ?? 0,
+    imageUrl: product.imageUrl,
+  };
+}
+
 /**
  * Modal para seleção de produto em processos de consultoria
  * O especialista usa este modal para atribuir um produto após a reunião com o cliente
+ *
+ * Lista só os produtos ATIVOS do especialista, com busca e paginação no
+ * servidor ("Carregar mais"). Antes o modal pegava os 100 mais novos e
+ * filtrava no navegador, então os mais antigos não podiam ser vinculados.
  */
 export default function ProductSelectorModal({
   isOpen,
@@ -62,15 +77,22 @@ export default function ProductSelectorModal({
   specialistId,
   specialistSpeciality,
 }: ProductSelectorModalProps) {
-  const [modalState, setModalState] = useState<ModalState>("initial");
-  const [products, setProducts] = useState<ProductItem[]>([]);
-  const [filteredProducts, setFilteredProducts] = useState<ProductItem[]>([]);
-  const [searchTerm, setSearchTerm] = useState("");
+  const [modalState, setModalState] = useState<ModalState>("selecting");
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(
     null,
   );
   const [errorMessage, setErrorMessage] = useState("");
   const navigate = useNavigate();
+
+  const catalog = useActiveProductSearch({
+    productType: specialistSpeciality,
+    specialistId,
+    perPage: PRODUCTS_PER_PAGE,
+    enabled: isOpen && Boolean(specialistId),
+  });
+  const productItems = catalog.products.map((product) =>
+    toProductItem(product, specialistSpeciality),
+  );
 
   const productTypeConfig: Record<
     SpecialityType,
@@ -79,100 +101,6 @@ export default function ProductSelectorModal({
     CAR: { label: "Carros", icon: <Car size={20} /> },
     BOAT: { label: "Embarcações", icon: <Ship size={20} /> },
     AIRCRAFT: { label: "Aeronaves", icon: <Plane size={20} /> },
-  };
-
-  // Carrega produtos do especialista
-  useEffect(() => {
-    if (isOpen) {
-      loadProducts();
-    }
-  }, [isOpen, specialistId, specialistSpeciality]);
-
-  // Filtra produtos pelo termo de busca
-  useEffect(() => {
-    if (searchTerm.trim() === "") {
-      setFilteredProducts(products);
-    } else {
-      const term = searchTerm.toLowerCase();
-      setFilteredProducts(
-        products.filter(
-          (p) =>
-            p.marca.toLowerCase().includes(term) ||
-            p.modelo.toLowerCase().includes(term),
-        ),
-      );
-    }
-  }, [searchTerm, products]);
-
-  const loadProducts = async () => {
-    setModalState("loading");
-    setErrorMessage("");
-    setProducts([]);
-
-    try {
-      let productItems: ProductItem[] = [];
-
-      // Carrega produtos baseado na especialidade do especialista
-      switch (specialistSpeciality) {
-        case "CAR": {
-          const result = await getCars(1, 100, { specialist_id: specialistId });
-          productItems = result.cars.map((car) => ({
-            id: car.id,
-            type: "CAR" as SpecialityType,
-            marca: car.marca,
-            modelo: car.modelo,
-            valor: car.valor,
-            currency: car.currency,
-            ano: car.ano ?? 0,
-            imageUrl: car.imageUrl,
-          }));
-          break;
-        }
-        case "BOAT": {
-          const result = await getBoats(1, 100, {
-            specialist_id: specialistId,
-          });
-          productItems = result.boats.map((boat) => ({
-            id: boat.id,
-            type: "BOAT" as SpecialityType,
-            marca: boat.marca,
-            modelo: boat.modelo,
-            valor: boat.valor,
-            currency: boat.currency,
-            ano: boat.ano ?? 0,
-            imageUrl: boat.imageUrl,
-          }));
-          break;
-        }
-        case "AIRCRAFT": {
-          const result = await getAircrafts(1, 100, {
-            specialist_id: specialistId,
-          });
-          productItems = result.aircrafts.map((aircraft) => ({
-            id: aircraft.id,
-            type: "AIRCRAFT" as SpecialityType,
-            marca: aircraft.marca,
-            modelo: aircraft.modelo,
-            valor: aircraft.valor,
-            currency: aircraft.currency,
-            ano: aircraft.ano ?? 0,
-            imageUrl: aircraft.imageUrl,
-          }));
-          break;
-        }
-      }
-
-      setProducts(productItems);
-      setFilteredProducts(productItems);
-      setModalState("selecting");
-    } catch (error: any) {
-      setModalState("error");
-      setErrorMessage(
-        error?.response?.data?.error?.message ||
-          error?.message ||
-          "Erro ao carregar produtos",
-      );
-    }
   };
 
   const handleSelectProduct = (product: ProductItem) => {
@@ -217,10 +145,8 @@ export default function ProductSelectorModal({
   };
 
   const handleClose = () => {
-    setModalState("initial");
-    setProducts([]);
-    setFilteredProducts([]);
-    setSearchTerm("");
+    setModalState("selecting");
+    catalog.clearSearch();
     setSelectedProduct(null);
     setErrorMessage("");
     onClose();
@@ -261,13 +187,6 @@ export default function ProductSelectorModal({
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">
-          {modalState === "loading" && (
-            <div className="flex flex-col items-center justify-center py-12 gap-4">
-              <Loader2 size={40} className="animate-spin text-primary" />
-              <p className="text-gray-600">Carregando seus produtos...</p>
-            </div>
-          )}
-
           {modalState === "error" && (
             <div className="flex flex-col items-center justify-center py-12 gap-4">
               <div className="p-4 bg-red-100 rounded-full">
@@ -277,7 +196,13 @@ export default function ProductSelectorModal({
               <p className="text-gray-600 text-center max-w-md">
                 {errorMessage}
               </p>
-              <Button onClick={loadProducts} variant="solid">
+              <Button
+                onClick={() => {
+                  setErrorMessage("");
+                  setModalState("selecting");
+                }}
+                variant="solid"
+              >
                 Tentar Novamente
               </Button>
             </div>
@@ -305,10 +230,11 @@ export default function ProductSelectorModal({
                     className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
                   />
                   <input
-                    type="text"
-                    placeholder="Buscar por marca ou modelo..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
+                    type="search"
+                    placeholder="Buscar por marca, modelo, estado ou ano..."
+                    aria-label="Buscar produtos"
+                    value={catalog.searchInput}
+                    onChange={(e) => catalog.setSearchInput(e.target.value)}
                     className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50"
                     disabled={modalState === "assigning"}
                   />
@@ -325,75 +251,121 @@ export default function ProductSelectorModal({
               </div>
 
               {/* Products List */}
-              {filteredProducts.length === 0 ? (
+              {catalog.loading ? (
+                <div className="flex flex-col items-center justify-center py-12 gap-4">
+                  <Loader2 size={40} className="animate-spin text-primary" />
+                  <p className="text-gray-600">Carregando seus produtos...</p>
+                </div>
+              ) : catalog.error && productItems.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-8 gap-3">
+                  <p className="text-gray-600 text-center">{catalog.error}</p>
+                  <Button onClick={catalog.retry} variant="light">
+                    Tentar Novamente
+                  </Button>
+                </div>
+              ) : productItems.length === 0 ? (
                 <div className="text-center py-8 text-gray-500">
-                  {searchTerm
+                  {catalog.search
                     ? "Nenhum produto encontrado com este termo"
-                    : "Você não possui produtos cadastrados"}
+                    : "Você não possui produtos ativos cadastrados"}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {filteredProducts.map((product) => (
-                    <div
-                      key={`${product.type}-${product.id}`}
-                      onClick={() =>
-                        modalState !== "assigning" &&
-                        handleSelectProduct(product)
-                      }
-                      className={`
-                        border rounded-xl p-4 cursor-pointer transition-all
-                        ${
-                          selectedProduct?.id === product.id &&
-                          selectedProduct?.type === product.type
-                            ? "border-primary bg-primary/5 ring-2 ring-primary/30"
-                            : "border-gray-200 hover:border-gray-300 hover:shadow-sm"
+                <>
+                  <p className="text-sm text-gray-500 mb-3">
+                    Mostrando {productItems.length} de {catalog.total}{" "}
+                    {catalog.total === 1 ? "produto ativo" : "produtos ativos"}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {productItems.map((product) => (
+                      <div
+                        key={`${product.type}-${product.id}`}
+                        onClick={() =>
+                          modalState !== "assigning" &&
+                          handleSelectProduct(product)
                         }
-                        ${modalState === "assigning" ? "opacity-50 cursor-not-allowed" : ""}
-                      `}
-                    >
-                      <div className="flex gap-4">
-                        {/* Product Image */}
-                        <div className="w-20 h-20 bg-gray-100 rounded-lg overflow-hidden flex-shrink-0">
-                          {product.imageUrl ? (
-                            <img
-                              src={product.imageUrl}
-                              alt={`${product.marca} ${product.modelo}`}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-gray-400">
-                              {productTypeConfig[product.type].icon}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Product Info */}
-                        <div className="flex-1 min-w-0">
-                          <h3 className="font-medium text-gray-900 truncate">
-                            {product.marca} {product.modelo}
-                          </h3>
-                          <p className="text-sm text-gray-500">
-                            Ano: {product.ano}
-                          </p>
-                          <p className="text-sm font-semibold text-primary mt-1">
-                            {formatCurrency(product.valor, product.currency)}
-                          </p>
-                        </div>
-
-                        {/* Selection indicator */}
-                        {selectedProduct?.id === product.id &&
-                          selectedProduct?.type === product.type && (
-                            <div className="flex-shrink-0">
-                              <CheckCircle2
-                                size={24}
-                                className="text-primary"
+                        className={`
+                          border rounded-xl p-4 cursor-pointer transition-all
+                          ${
+                            selectedProduct?.id === product.id &&
+                            selectedProduct?.type === product.type
+                              ? "border-primary bg-primary/5 ring-2 ring-primary/30"
+                              : "border-gray-200 hover:border-gray-300 hover:shadow-sm"
+                          }
+                          ${modalState === "assigning" ? "opacity-50 cursor-not-allowed" : ""}
+                        `}
+                      >
+                        <div className="flex gap-4">
+                          {/* Product Image */}
+                          <div className="w-20 h-20 bg-gray-100 rounded-lg overflow-hidden flex-shrink-0">
+                            {product.imageUrl ? (
+                              <img
+                                src={product.imageUrl}
+                                alt={`${product.marca} ${product.modelo}`}
+                                className="w-full h-full object-cover"
                               />
-                            </div>
-                          )}
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-gray-400">
+                                {productTypeConfig[product.type].icon}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Product Info */}
+                          <div className="flex-1 min-w-0">
+                            <h3 className="font-medium text-gray-900 truncate">
+                              {product.marca} {product.modelo}
+                            </h3>
+                            <p className="text-sm text-gray-500">
+                              Ano: {product.ano}
+                            </p>
+                            <p className="text-sm font-semibold text-primary mt-1">
+                              {formatCurrency(product.valor, product.currency)}
+                            </p>
+                          </div>
+
+                          {/* Selection indicator */}
+                          {selectedProduct?.id === product.id &&
+                            selectedProduct?.type === product.type && (
+                              <div className="flex-shrink-0">
+                                <CheckCircle2
+                                  size={24}
+                                  className="text-primary"
+                                />
+                              </div>
+                            )}
+                        </div>
                       </div>
+                    ))}
+                  </div>
+                  {catalog.error && (
+                    <p className="text-sm text-red-600 text-center mt-4">
+                      {catalog.error}
+                    </p>
+                  )}
+                  {catalog.hasMore && (
+                    <div className="flex justify-center mt-4">
+                      <Button
+                        type="button"
+                        variant="light"
+                        onClick={catalog.loadMore}
+                        disabled={
+                          catalog.loadingMore ||
+                          catalog.searchPending ||
+                          modalState === "assigning"
+                        }
+                      >
+                        {catalog.loadingMore ? (
+                          <>
+                            <Loader2 size={18} className="animate-spin" />
+                            Carregando...
+                          </>
+                        ) : (
+                          "Carregar mais"
+                        )}
+                      </Button>
                     </div>
-                  ))}
-                </div>
+                  )}
+                </>
               )}
             </>
           )}
