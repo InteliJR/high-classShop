@@ -48,11 +48,19 @@ export const document = safe((v) =>
   onlyDigits(v).length > 11 ? cnpj(v) : cpf(v),
 );
 
+/**
+ * Mesmo padrão do `formatPhone` do frontend: formato local, sem "+55".
+ * 55 + 10–11 dígitos (com ou sem "+") é o mesmo número com código do país;
+ * "+" com outro código de país fica como veio.
+ */
 export const phone = safe((v) => {
-  const d = onlyDigits(v);
+  const raw = String(v).trim();
+  const all = onlyDigits(raw);
+  const plus = raw.startsWith('+');
+  const d = /^55\d{10,11}$/.test(all) ? all.slice(2) : plus ? '' : all;
   if (d.length === 11) return d.replace(/(\d{2})(\d{5})(\d{4})/, '($1) $2-$3');
   if (d.length === 10) return d.replace(/(\d{2})(\d{4})(\d{4})/, '($1) $2-$3');
-  return String(v);
+  return raw;
 });
 
 const BRL = new Intl.NumberFormat('pt-BR', {
