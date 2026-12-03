@@ -1050,6 +1050,9 @@ Controller: `backend/src/features/meetings/meetings.controller.ts`
 - Estilo: sem emojis, header `#1e293b`, subjects "Ação — contexto | BMF Lux Brokerage", footer "BMF Lux Brokerage — Marketplace de Bens de Luxo".
 - Templates ativos: `sendAppointmentCreatedEmail`, `sendAppointmentConfirmedEmail`, `sendAppointmentCancelledEmail`, `sendMeetingStartedEmail`, `sendMeetingAdvancedEmail`, `sendMeetingReminderEmail`, `sendProposalReceivedEmail`, `sendProposalAcceptedEmail`, `sendProposalRejectedEmail`, `sendProcessStatusChangedEmail`, `sendContractGeneratedEmail`, `sendContractSentEmail`, `sendContractSignedEmail`, `sendContractStatusChangedEmail`, `sendAdvisorInviteEmail`.
 - Serviços: `backend/src/aws/ses.service.ts`, `backend/src/features/notifications/notification.service.ts`.
+- Remetente: `EMAIL_FROM` (padrão `noreply@mail.bmfbrokerage.com`, definido em `backend/src/aws/email-sender.config.ts`). O domínio `mail.bmfbrokerage.com` está verificado no SES em **us-east-1**; região do SES = `SES_REGION` > `AWS_REGION` > `us-east-1`.
+- Links: sempre via `getFrontendUrl()`; links de processo usam `/processes/:id`, que o frontend redireciona para a página de processos do papel logado. Datas em `America/Sao_Paulo`.
+- Teste ponta a ponta: `cd backend && npm run email:test -- <destinatario> [--dry-run] [--only=chave] [--out=pasta] [--list]` renderiza e envia todos os templates com dados fictícios pelo SES configurado no ambiente (sem banco).
 
 ## 5.3 Calendly (OAuth + webhook)
 - OAuth: especialista conecta conta via authorize/callback; tokens ficam associados e protegidos.

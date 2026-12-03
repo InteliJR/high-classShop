@@ -43,7 +43,9 @@ cp .env.example .env
   - `AWS_ACCESS_KEY_ID`
   - `AWS_SECRET_ACCESS_KEY`
   - `AWS_BUCKET_NAME`
-  - `EMAIL_FROM`
+  - `EMAIL_FROM` (padrão `noreply@mail.bmfbrokerage.com`; SES verificado em `us-east-1`)
+  - `SES_REGION` (opcional; sobrepõe `AWS_REGION` só para o SES)
+  - Teste de todos os e-mails: `npm run email:test -- <destinatario> [--dry-run]`
 
 - DocuSign:
   - `DOCUSIGN_INTEGRATION_KEY`
