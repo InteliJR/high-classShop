@@ -10,9 +10,7 @@ import {
   type Specialist,
 } from "../../services/specialists.service";
 import { getCompanies, type Company } from "../../services/companies.service";
-import { getCars } from "../../services/cars.service";
-import { getBoats } from "../../services/boats.service";
-import { getAircrafts } from "../../services/aircrafts.service";
+import { useActiveProductSearch } from "../../hooks/useActiveProductSearch";
 import type { Product } from "../../types/types";
 import { formatCurrency, type ProductCurrency } from "../../lib/currency";
 
@@ -24,13 +22,9 @@ const CATEGORY_LABEL: Record<ProductCategory, string> = {
   AIRCRAFT: "Aeronave",
 };
 
-async function fetchProductsByCategory(
-  category: ProductCategory,
-): Promise<Product[]> {
-  if (category === "CAR") return (await getCars(1, 100)).cars;
-  if (category === "BOAT") return (await getBoats(1, 100)).boats;
-  return (await getAircrafts(1, 100)).aircrafts;
-}
+// Busca e paginação no servidor: antes a tela trazia só os 100 produtos mais
+// novos da categoria e os demais não podiam ser escolhidos.
+const PRODUCTS_PER_PAGE = 50;
 
 const selectClass =
   "w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-focus-ring";
@@ -48,39 +42,26 @@ export default function CommissionCalculatorPage() {
   const [specialists, setSpecialists] = useState<Specialist[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [category, setCategory] = useState<ProductCategory | "">("");
-  const [products, setProducts] = useState<Product[]>([]);
-  const [selectedProductId, setSelectedProductId] = useState("");
-  const [isLoadingProducts, setIsLoadingProducts] = useState(false);
+  // Guarda o produto inteiro: ele continua no select mesmo quando uma busca
+  // nova não o traz na lista.
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const selectedProductId = selectedProduct ? String(selectedProduct.id) : "";
+
+  const catalog = useActiveProductSearch({
+    productType: category || null,
+    perPage: PRODUCTS_PER_PAGE,
+  });
+  const isLoadingProducts = catalog.loading;
+  const products =
+    selectedProduct &&
+    !catalog.products.some((product) => product.id === selectedProduct.id)
+      ? [selectedProduct, ...catalog.products]
+      : catalog.products;
 
   useEffect(() => {
     getSpecialists().then(setSpecialists).catch(() => setSpecialists([]));
     getCompanies().then(setCompanies).catch(() => setCompanies([]));
   }, []);
-
-  useEffect(() => {
-    if (!category) {
-      setProducts([]);
-      setIsLoadingProducts(false);
-      return;
-    }
-
-    let isCurrentRequest = true;
-    setIsLoadingProducts(true);
-    fetchProductsByCategory(category)
-      .then((nextProducts) => {
-        if (isCurrentRequest) setProducts(nextProducts);
-      })
-      .catch(() => {
-        if (isCurrentRequest) setProducts([]);
-      })
-      .finally(() => {
-        if (isCurrentRequest) setIsLoadingProducts(false);
-      });
-
-    return () => {
-      isCurrentRequest = false;
-    };
-  }, [category]);
 
   const calculationInput = useMemo(
     () =>
@@ -127,8 +108,8 @@ export default function CommissionCalculatorPage() {
                   value={category}
                   onChange={(e) => {
                     setCategory(e.target.value as ProductCategory | "");
-                    setSelectedProductId("");
-                    setProducts([]);
+                    setSelectedProduct(null);
+                    catalog.clearSearch();
                     setSaleValue("0");
                     setSaleCurrency("BRL");
                   }}
@@ -142,35 +123,74 @@ export default function CommissionCalculatorPage() {
               </div>
 
               <div>
-                <label htmlFor="calculator-product" className={labelClass}>
-                  Produto {category && `(${CATEGORY_LABEL[category]})`}
+                <label htmlFor="calculator-product-search" className={labelClass}>
+                  Buscar produto
                 </label>
-                <select
-                  id="calculator-product"
-                  disabled={!category || isLoadingProducts}
-                  value={selectedProductId}
-                  onChange={(e) => {
-                    setSelectedProductId(e.target.value);
-                    const product = products.find(
-                      (p) => String(p.id) === e.target.value,
-                    );
-                    if (product) {
-                      setSaleValue(String(product.valor));
-                      setSaleCurrency(product.currency);
-                    }
-                  }}
-                  className={selectClass}
-                >
-                  <option value="">
-                    {isLoadingProducts ? "Carregando..." : "Selecionar produto"}
-                  </option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.marca} {p.modelo} — {formatCurrency(p.valor, p.currency)}
-                    </option>
-                  ))}
-                </select>
+                <Input
+                  id="calculator-product-search"
+                  type="search"
+                  disabled={!category}
+                  value={catalog.searchInput}
+                  onChange={(e) => catalog.setSearchInput(e.target.value)}
+                  placeholder="Marca, modelo, estado ou ano"
+                />
               </div>
+            </div>
+
+            <div>
+              <label htmlFor="calculator-product" className={labelClass}>
+                Produto {category && `(${CATEGORY_LABEL[category]})`}
+              </label>
+              <select
+                id="calculator-product"
+                disabled={!category || isLoadingProducts}
+                value={selectedProductId}
+                onChange={(e) => {
+                  const product =
+                    products.find((p) => String(p.id) === e.target.value) ??
+                    null;
+                  setSelectedProduct(product);
+                  if (product) {
+                    setSaleValue(String(product.valor));
+                    setSaleCurrency(product.currency);
+                  }
+                }}
+                className={selectClass}
+              >
+                <option value="">
+                  {isLoadingProducts ? "Carregando..." : "Selecionar produto"}
+                </option>
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.marca} {p.modelo} — {formatCurrency(p.valor, p.currency)}
+                  </option>
+                ))}
+              </select>
+              {category && (
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-soft">
+                  <span>
+                    {catalog.error
+                      ? catalog.error
+                      : isLoadingProducts
+                        ? "Buscando produtos ativos..."
+                        : catalog.total === 0
+                          ? catalog.search
+                            ? "Nenhum produto ativo encontrado com esse termo."
+                            : "Nenhum produto ativo nesta categoria."
+                          : `Mostrando ${catalog.products.length} de ${catalog.total} produtos ativos`}
+                  </span>
+                  {catalog.hasMore && (
+                    <button
+                      type="button"
+                      onClick={catalog.loadMore}
+                      disabled={catalog.loadingMore || catalog.searchPending}
+                      className="font-medium text-ink underline-offset-2 hover:underline disabled:opacity-50"
+                    >
+                      {catalog.loadingMore ? "Carregando..." : "Carregar mais"}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>
