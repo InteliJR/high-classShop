@@ -28,6 +28,11 @@ import {
   WelcomeEmailDto,
 } from './dto/notification-email.dto';
 
+// Datas/horários dos e-mails sempre no fuso de Brasília: o container
+// (Railway/Docker) roda em UTC por padrão e, sem timeZone explícito, o horário
+// da reunião sairia com 3h a mais.
+const EMAIL_TIME_ZONE = 'America/Sao_Paulo';
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -378,6 +383,7 @@ BMF Lux Brokerage - Marketplace de Bens de Luxo
             <p style="margin: 8px 0; color: #334155;"><strong>Data:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleDateString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               weekday: 'long',
               year: 'numeric',
               month: 'long',
@@ -386,6 +392,7 @@ BMF Lux Brokerage - Marketplace de Bens de Luxo
             <p style="margin: 8px 0; color: #334155;"><strong>Horário:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleTimeString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               hour: '2-digit',
               minute: '2-digit',
             })}</p>
@@ -417,8 +424,8 @@ Olá ${data.clientName},
 
 O especialista ${data.specialistName} confirmou sua reunião!
 
-Data: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR')}
-Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR')}
+Data: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
+Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
 Produto: ${data.productDetails}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para ver os detalhes da reunião.
@@ -449,7 +456,7 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para ver os detalhes da r
       new Date(date).toLocaleString('pt-BR', {
         dateStyle: 'short',
         timeStyle: 'short',
-        timeZone: 'America/Sao_Paulo',
+        timeZone: EMAIL_TIME_ZONE,
       });
     const previous = formatDateTime(data.previousAppointmentDate);
     const next = formatDateTime(data.appointmentDate);
@@ -814,6 +821,7 @@ ${
             <p style="margin: 8px 0; color: #334155;"><strong>Data:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleDateString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               weekday: 'long',
               year: 'numeric',
               month: 'long',
@@ -822,6 +830,7 @@ ${
             <p style="margin: 8px 0; color: #334155;"><strong>Horário:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleTimeString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               hour: '2-digit',
               minute: '2-digit',
             })}</p>
@@ -854,8 +863,8 @@ Olá ${data.specialistName},
 
 O cliente ${data.clientName} criou um novo agendamento com você.
 
-Data: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR')}
-Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR')}
+Data: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
+Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
 Cliente: ${data.clientName}
 Produto: ${data.productDetails}
 
@@ -907,6 +916,7 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para confirmar.
             <p style="margin: 8px 0; color: #334155;"><strong>Data Original:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleDateString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               weekday: 'long',
               year: 'numeric',
               month: 'long',
@@ -915,6 +925,7 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para confirmar.
             <p style="margin: 8px 0; color: #334155;"><strong>Horário:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleTimeString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               hour: '2-digit',
               minute: '2-digit',
             })}</p>
@@ -949,8 +960,8 @@ Olá ${data.recipientName},
 
 ${data.cancellerName} cancelou o agendamento.
 
-Data Original: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR')}
-Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR')}
+Data Original: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
+Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
 Produto: ${data.productDetails}
 Cancelado por: ${data.wasClient ? 'Cliente' : 'Especialista'}
 
@@ -1216,11 +1227,17 @@ ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
     const formattedDate = new Date(data.appointmentDate).toLocaleDateString(
       'pt-BR',
-      { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' },
+      {
+        timeZone: EMAIL_TIME_ZONE,
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      },
     );
     const formattedTime = new Date(data.appointmentDate).toLocaleTimeString(
       'pt-BR',
-      { hour: '2-digit', minute: '2-digit' },
+      { timeZone: EMAIL_TIME_ZONE, hour: '2-digit', minute: '2-digit' },
     );
 
     const html = `
