@@ -279,6 +279,7 @@ export class NotificationService {
       CONSULTANT: '/consultant/dashboard',
       SPECIALIST: '/specialist/dashboard',
       ADMIN: '/admin/dashboard',
+      OFFICE: '/office/dashboard',
     };
 
     return paths[role] || '/login';
