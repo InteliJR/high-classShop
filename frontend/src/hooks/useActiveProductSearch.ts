@@ -4,6 +4,12 @@ import type { Product, SpecialityType } from "../types/types";
 
 export const PRODUCT_SEARCH_DEBOUNCE_MS = 300;
 
+export function formatShownActiveProducts(shown: number, total: number) {
+  return `Mostrando ${shown} de ${total} ${
+    total === 1 ? "produto ativo" : "produtos ativos"
+  }`;
+}
+
 interface UseActiveProductSearchOptions {
   // Sem categoria (ou com `enabled` falso) nada é buscado e a lista fica vazia.
   productType: SpecialityType | null | undefined;

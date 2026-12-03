@@ -5,7 +5,10 @@ import {
   type AdminClientOption,
 } from "../../services/admin-specialist-journey.service";
 import { createProcess } from "../../services/processes.service";
-import { useActiveProductSearch } from "../../hooks/useActiveProductSearch";
+import {
+  formatShownActiveProducts,
+  useActiveProductSearch,
+} from "../../hooks/useActiveProductSearch";
 import type { Product } from "../../types/types";
 import Button from "../ui/button";
 import { Dialog, DialogContent } from "../ui/dialog";
@@ -151,7 +154,7 @@ export default function AdminCreateProcessDialog({
                       ? catalog.search
                         ? "Nenhum produto ativo encontrado com esse termo."
                         : "Este especialista não tem produtos ativos."
-                      : `Mostrando ${catalog.products.length} de ${catalog.total} produtos ativos`}
+                      : formatShownActiveProducts(catalog.products.length, catalog.total)}
               </span>
               {catalog.hasMore && (
                 <Button

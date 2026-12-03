@@ -21,7 +21,10 @@ import type {
   SpecialityType,
 } from "../../types/types";
 import { formatCurrency } from "../../lib/currency";
-import { useActiveProductSearch } from "../../hooks/useActiveProductSearch";
+import {
+  formatShownActiveProducts,
+  useActiveProductSearch,
+} from "../../hooks/useActiveProductSearch";
 import Button from "../ui/button";
 
 interface ProductSelectorModalProps {
@@ -272,8 +275,10 @@ export default function ProductSelectorModal({
               ) : (
                 <>
                   <p className="text-sm text-gray-500 mb-3">
-                    Mostrando {productItems.length} de {catalog.total}{" "}
-                    {catalog.total === 1 ? "produto ativo" : "produtos ativos"}
+                    {formatShownActiveProducts(
+                      productItems.length,
+                      catalog.total,
+                    )}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {productItems.map((product) => (

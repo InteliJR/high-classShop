@@ -10,7 +10,10 @@ import {
   type Specialist,
 } from "../../services/specialists.service";
 import { getCompanies, type Company } from "../../services/companies.service";
-import { useActiveProductSearch } from "../../hooks/useActiveProductSearch";
+import {
+  formatShownActiveProducts,
+  useActiveProductSearch,
+} from "../../hooks/useActiveProductSearch";
 import type { Product } from "../../types/types";
 import { formatCurrency, type ProductCurrency } from "../../lib/currency";
 
@@ -177,7 +180,10 @@ export default function CommissionCalculatorPage() {
                           ? catalog.search
                             ? "Nenhum produto ativo encontrado com esse termo."
                             : "Nenhum produto ativo nesta categoria."
-                          : `Mostrando ${catalog.products.length} de ${catalog.total} produtos ativos`}
+                          : formatShownActiveProducts(
+                              catalog.products.length,
+                              catalog.total,
+                            )}
                   </span>
                   {catalog.hasMore && (
                     <button
