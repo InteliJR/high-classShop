@@ -240,7 +240,7 @@ export class SesService {
           </p>
         </div>
         <div class="footer">
-          <p>© 2025 BMF Lux Brokerage. Todos os direitos reservados.</p>
+          <p>© ${new Date().getFullYear()} BMF Lux Brokerage. Todos os direitos reservados.</p>
           <p>Se você não solicitou este convite, por favor ignore este e-mail.</p>
         </div>
       </body>
@@ -271,7 +271,7 @@ para você. Ao se cadastrar, você será automaticamente vinculado ao assessor
 ${consultantName}.
 
 ---
-© 2025 BMF Lux Brokerage. Todos os direitos reservados.
+© ${new Date().getFullYear()} BMF Lux Brokerage. Todos os direitos reservados.
 Se você não solicitou este convite, por favor ignore este e-mail.
     `.trim();
   }
@@ -312,7 +312,7 @@ body{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;mar
 <p style="font-size:12px;color:#666;margin-top:20px">Ou copie este link:<br><a href="${inviteLink}" style="word-break:break-all">${inviteLink}</a></p>
 <p style="font-size:12px;color:#999">Este convite é válido por 7 dias.</p>
 </div>
-<div class="footer"><p>© 2025 BMF Lux Brokerage. Todos os direitos reservados.</p></div>
+<div class="footer"><p>© ${new Date().getFullYear()} BMF Lux Brokerage. Todos os direitos reservados.</p></div>
 </body></html>`,
               Charset: 'UTF-8',
             },
@@ -367,7 +367,7 @@ body{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;mar
 <p style="font-size:12px;color:#999">Este convite é válido por 7 dias e foi gerado especificamente para você.</p>
 <p style="font-size:12px;color:#999">Se você não esperava esse convite, ignore esta mensagem.</p>
 </div>
-<div class="footer"><p>© 2026 BMF Lux Brokerage. Todos os direitos reservados.</p></div>
+<div class="footer"><p>© ${new Date().getFullYear()} BMF Lux Brokerage. Todos os direitos reservados.</p></div>
 </body></html>`;
       const textBody = `BMF Lux Brokerage — Convite de Gerente de Escritório\n\nVocê foi convidado(a) para gerenciar o escritório ${companyName}.\n\nAcesse: ${inviteLink}\n\nO link expira em 7 dias.`;
 
@@ -436,7 +436,7 @@ body{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;mar
 <p style="font-size:12px;color:#999">Este convite é válido por 7 dias.</p>
 <p style="font-size:12px;color:#999">Se você não esperava esse convite, ignore esta mensagem.</p>
 </div>
-<div class="footer"><p>© 2025 BMF Lux Brokerage. Todos os direitos reservados.</p></div>
+<div class="footer"><p>© ${new Date().getFullYear()} BMF Lux Brokerage. Todos os direitos reservados.</p></div>
 </body></html>`;
       const textBody = `BMF Lux Brokerage — Convite de Especialista\n\nVocê recebeu um convite para se tornar Especialista em ${specialityLabel} na BMF Lux Brokerage.\n\nAcesse: ${inviteLink}\n\nO link expira em 7 dias.`;
 

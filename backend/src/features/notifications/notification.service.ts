@@ -430,7 +430,7 @@ Produto: ${data.productDetails}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para ver os detalhes da reunião.
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -566,7 +566,7 @@ Este link expira em ${data.expiresInMinutes} minutos.
 
 Se você não solicitou essa alteração, ignore este email.
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -652,7 +652,7 @@ ${data.message ? `Mensagem: ${data.message}` : ''}
 
 Acesse ${this.frontendUrl}/processes/${data.processId}/negotiation para responder.
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -767,7 +767,7 @@ ${
     : 'A comissão será processada conforme acordado no contrato.'
 }
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -870,7 +870,7 @@ Produto: ${data.productDetails}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para confirmar.
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -971,7 +971,7 @@ ${
     : 'Entre em contato conosco se tiver dúvidas ou quiser marcar uma nova reunião.'
 }
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -1045,7 +1045,7 @@ A reunião do seu cliente ${data.clientName} com o especialista ${data.specialis
 Processo: ${data.processId}
 Acesse a reunião em: ${data.platformMeetingUrl}
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -1119,7 +1119,7 @@ Processo: ${data.processId}
 Acesse a reunião em: ${data.platformMeetingUrl}
 ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -1196,7 +1196,7 @@ Processo: ${data.processId}
 Acesse a reuniao em: ${data.platformMeetingUrl}
 ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -1370,7 +1370,7 @@ O próximo passo é a geração e assinatura do contrato. Em breve você receber
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -1452,7 +1452,7 @@ Não desista! Muitas negociações bem-sucedidas passam por várias rodadas de p
 
 Acesse ${this.frontendUrl}/processes/${data.processId}/negotiation para continuar negociando.
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -1556,7 +1556,7 @@ ${data.reason ? `Detalhes: ${data.reason}` : ''}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -1671,7 +1671,7 @@ Em breve você receberá um email do DocuSign com o link para assinatura eletrô
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -1771,7 +1771,7 @@ ${data.docusignLink}
 
 Você também receberá um email diretamente do DocuSign com o mesmo link.
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
@@ -1939,7 +1939,7 @@ Contrato ID: ${data.contractId}
 
 ${config.action}
 
-© 2026 BMF Lux Brokerage
+© ${new Date().getFullYear()} BMF Lux Brokerage
     `.trim();
 
     await this.sendEmailSafely(
