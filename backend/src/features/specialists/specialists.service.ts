@@ -17,6 +17,7 @@ import { NotificationService } from '../notifications/notification.service';
 import { SpecialistInvitePayload } from '../../auth/types/specialist-invite-payload';
 import { isValidCommissionRate } from '../../shared/validators/commission-rate.validator';
 import { isCalendlySchedulingAvailable } from '../../shared/utils/calendly-scheduling-capability';
+import { getFrontendUrl } from 'src/shared/utils/frontend-url';
 
 const publicSpecialistSelect = {
   id: true,
@@ -92,9 +93,7 @@ export class SpecialistsService {
       secret: jwtConstants.referral,
     });
 
-    const frontendUrl = (
-      process.env.FRONTEND_URL || 'http://localhost:5173'
-    ).replace(/\/$/, '');
+    const frontendUrl = getFrontendUrl();
     const inviteLink = `${frontendUrl}/register-specialist?invite=${token}`;
 
     setImmediate(() => {

@@ -26,6 +26,7 @@ import {
 } from './meeting-initialization-claim';
 import { ActorContext } from 'src/shared/actor-context/actor-context.service';
 import { DelegatedActionAuditService } from 'src/shared/actor-context/delegated-action-audit.service';
+import { getFrontendUrl } from 'src/shared/utils/frontend-url';
 
 const MEETING_PROVIDER_TIMEOUT_MS = 10_000;
 
@@ -68,10 +69,7 @@ export class MeetingsService {
       'JITSI_BASE_URL',
       'https://meet.jit.si',
     );
-    this.frontendUrl = this.configService.get<string>(
-      'FRONTEND_URL',
-      'http://localhost:5173',
-    );
+    this.frontendUrl = getFrontendUrl();
   }
 
   private buildDemoMeetingLink(processId: string): string {
