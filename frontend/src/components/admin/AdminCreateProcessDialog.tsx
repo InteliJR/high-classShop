@@ -2,13 +2,16 @@ import { useEffect, useState } from "react";
 import { useAdminSpecialistJourney } from "../../contexts/AdminSpecialistJourneyContext";
 import {
   getAdminClientOptions,
-  getAdminSpecialistProducts,
-  type AdminCatalogProduct,
   type AdminClientOption,
 } from "../../services/admin-specialist-journey.service";
 import { createProcess } from "../../services/processes.service";
+import { useActiveProductSearch } from "../../hooks/useActiveProductSearch";
+import type { Product } from "../../types/types";
 import Button from "../ui/button";
 import { Dialog, DialogContent } from "../ui/dialog";
+import { Input } from "../ui/input";
+
+const PRODUCTS_PER_PAGE = 50;
 
 export default function AdminCreateProcessDialog({
   open,
@@ -21,26 +24,45 @@ export default function AdminCreateProcessDialog({
 }) {
   const context = useAdminSpecialistJourney();
   const [clients, setClients] = useState<AdminClientOption[]>([]);
-  const [products, setProducts] = useState<AdminCatalogProduct[]>([]);
   const [clientId, setClientId] = useState("");
-  const [productId, setProductId] = useState("");
+  // Guarda o produto inteiro: ele continua no select mesmo quando uma busca
+  // nova não o traz na lista.
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const productId = selectedProduct?.id ?? "";
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Só produtos ativos do especialista, com busca e paginação no servidor.
+  // Antes vinham os 100 mais novos (ativos e inativos) e os ativos eram
+  // filtrados aqui, então os mais antigos nunca apareciam.
+  const catalog = useActiveProductSearch({
+    productType: context?.specialist.speciality,
+    specialistId: context?.targetSpecialistId,
+    perPage: PRODUCTS_PER_PAGE,
+    enabled: open && Boolean(context?.targetSpecialistId),
+  });
+  const { clearSearch } = catalog;
+
   useEffect(() => {
     if (!open || !context) return;
     setError(null);
-    void Promise.all([
-      getAdminClientOptions(),
-      getAdminSpecialistProducts(context.specialist.speciality, 1, 100),
-    ])
-      .then(([clientOptions, catalog]) => {
-        setClients(clientOptions);
-        setProducts(catalog.products.filter((product) => product.is_active));
-      })
-      .catch(() => setError("Não foi possível carregar clientes e produtos."));
-  }, [open, context?.targetSpecialistId]);
+    clearSearch();
+    void getAdminClientOptions()
+      .then(setClients)
+      .catch(() => setError("Não foi possível carregar os clientes."));
+  }, [open, context?.targetSpecialistId, clearSearch]);
+
+  // Produto escolhido para outro especialista não vale para o novo.
+  useEffect(() => {
+    setSelectedProduct(null);
+  }, [context?.targetSpecialistId]);
+
+  const productOptions =
+    selectedProduct &&
+    !catalog.products.some((product) => product.id === selectedProduct.id)
+      ? [selectedProduct, ...catalog.products]
+      : catalog.products;
 
   if (!context) return null;
 
@@ -62,7 +84,7 @@ export default function AdminCreateProcessDialog({
         notes: notes || undefined,
       });
       setClientId("");
-      setProductId("");
+      setSelectedProduct(null);
       setNotes("");
       onCreated();
       onClose();
@@ -93,13 +115,57 @@ export default function AdminCreateProcessDialog({
               {clients.map((client) => <option key={client.id} value={client.id}>{client.name} {client.surname} · {client.email}</option>)}
             </select>
           </label>
-          <label className="block text-sm font-medium text-ink">
-            Produto (opcional para consultoria)
-            <select value={productId} onChange={(event) => setProductId(event.target.value)} className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2">
-              <option value="">Consultoria sem produto definido</option>
-              {products.map((product) => <option key={product.id} value={product.id}>{product.marca} {product.modelo}</option>)}
+          <div className="space-y-1">
+            <label htmlFor="admin-process-product" className="block text-sm font-medium text-ink">
+              Produto (opcional para consultoria)
+            </label>
+            <Input
+              type="search"
+              value={catalog.searchInput}
+              onChange={(event) => catalog.setSearchInput(event.target.value)}
+              placeholder="Buscar por marca, modelo, estado ou ano"
+              aria-label="Buscar produto"
+            />
+            <select
+              id="admin-process-product"
+              value={productId}
+              onChange={(event) =>
+                setSelectedProduct(
+                  productOptions.find((product) => product.id === event.target.value) ?? null,
+                )
+              }
+              className="w-full rounded-lg border border-border bg-surface px-3 py-2"
+            >
+              <option value="">
+                {catalog.loading ? "Carregando produtos…" : "Consultoria sem produto definido"}
+              </option>
+              {productOptions.map((product) => <option key={product.id} value={product.id}>{product.marca} {product.modelo}{product.ano ? ` · ${product.ano}` : ""}</option>)}
             </select>
-          </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-soft">
+              <span>
+                {catalog.error
+                  ? catalog.error
+                  : catalog.loading
+                    ? "Buscando produtos ativos…"
+                    : catalog.total === 0
+                      ? catalog.search
+                        ? "Nenhum produto ativo encontrado com esse termo."
+                        : "Este especialista não tem produtos ativos."
+                      : `Mostrando ${catalog.products.length} de ${catalog.total} produtos ativos`}
+              </span>
+              {catalog.hasMore && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="px-2 py-1 text-xs"
+                  onClick={catalog.loadMore}
+                  disabled={catalog.loadingMore || catalog.searchPending}
+                >
+                  {catalog.loadingMore ? "Carregando…" : "Carregar mais"}
+                </Button>
+              )}
+            </div>
+          </div>
           <label className="block text-sm font-medium text-ink">
             Observações
             <textarea value={notes} onChange={(event) => setNotes(event.target.value)} className="mt-1 w-full rounded-lg border border-border px-3 py-2" rows={3} />
