@@ -6,6 +6,8 @@ import {
   applyCepMask,
   applyRgMask,
   applyPhoneMask,
+  formatPhone,
+  toBrazilianLocalPhone,
 } from "./mask";
 
 describe("stripFormatting", () => {
@@ -81,5 +83,68 @@ describe("applyPhoneMask", () => {
 
   it("trunca em 11 dígitos", () => {
     expect(applyPhoneMask("119876543219999")).toBe("(11) 98765-4321");
+  });
+});
+
+describe("formatPhone", () => {
+  it.each([
+    // 10 dígitos: fixo local
+    ["1132654321", "(11) 3265-4321"],
+    // 11 dígitos: celular local
+    ["11987654321", "(11) 98765-4321"],
+    // DDD 55 (RS) sem código do país continua sendo número local
+    ["55987654321", "(55) 98765-4321"],
+    ["5532654321", "(55) 3265-4321"],
+    // 12 dígitos: 55 + fixo
+    ["551132654321", "(11) 3265-4321"],
+    // 13 dígitos: 55 + celular — o bug de applyPhoneMask era "(55) 11987-6543"
+    ["5511987654321", "(11) 98765-4321"],
+    ["+5511987654321", "(11) 98765-4321"],
+    ["+55 11 98765-4321", "(11) 98765-4321"],
+    ["+55 (11) 3265-4321", "(11) 3265-4321"],
+    ["55 11 98765 4321", "(11) 98765-4321"],
+    // já formatado / com espaços nas pontas
+    ["(11) 98765-4321", "(11) 98765-4321"],
+    ["  11 98765-4321  ", "(11) 98765-4321"],
+  ])("formata %j como %j", (input, expected) => {
+    expect(formatPhone(input)).toBe(expected);
+  });
+
+  it.each([
+    // não cabem num padrão brasileiro: exibidos como vieram, sem mutilar
+    ["123", "123"],
+    ["ramal 42", "ramal 42"],
+    ["  ligar após 18h  ", "ligar após 18h"],
+    ["+1 415 555 0100", "+1 415 555 0100"],
+    ["+44 20 7946 0958", "+44 20 7946 0958"],
+    ["+55 98765-4321", "+55 98765-4321"],
+    ["123456789012", "123456789012"],
+    ["551198765432100", "551198765432100"],
+  ])("mantém %j como está", (input, expected) => {
+    expect(formatPhone(input)).toBe(expected);
+  });
+
+  it.each([null, undefined, "", "   "])("retorna vazio para %j", (input) => {
+    expect(formatPhone(input)).toBe("");
+  });
+
+  it("nunca produz o formato errado com o 55 no lugar do DDD", () => {
+    expect(formatPhone("5511987654321")).not.toBe(applyPhoneMask("5511987654321"));
+  });
+});
+
+describe("toBrazilianLocalPhone", () => {
+  it.each([
+    ["11987654321", "11987654321"],
+    ["1132654321", "1132654321"],
+    ["5511987654321", "11987654321"],
+    ["+55 11 3265-4321", "1132654321"],
+    ["+1 415 555 0100", null],
+    ["+11987654321", null],
+    ["987654321", null],
+    ["abc", null],
+    [null, null],
+  ])("%j → %j", (input, expected) => {
+    expect(toBrazilianLocalPhone(input)).toBe(expected);
   });
 });
