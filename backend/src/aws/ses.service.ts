@@ -8,6 +8,8 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
 import { validateEmail } from '../shared/email-validator';
+import { getFrontendUrl } from '../shared/utils/frontend-url';
+import { resolveEmailFrom, resolveSesRegion } from './email-sender.config';
 
 interface ReferralPayload {
   consultantId: string;
@@ -26,21 +28,15 @@ export class SesService {
     private readonly jwtService: JwtService,
   ) {
     this.sesClient = new SESClient({
-      region: this.configService.getOrThrow('AWS_REGION'),
+      region: resolveSesRegion(this.configService),
       credentials: {
         accessKeyId: this.configService.getOrThrow('AWS_ACCESS_KEY_ID'),
         secretAccessKey: this.configService.getOrThrow('AWS_SECRET_ACCESS_KEY'),
       },
     });
 
-    this.fromEmail = this.configService.get(
-      'EMAIL_FROM',
-      'noreply@bmfluxbrokerage.com',
-    );
-    this.frontendUrl = this.configService.get(
-      'FRONTEND_URL',
-      'http://localhost:5173',
-    );
+    this.fromEmail = resolveEmailFrom(this.configService);
+    this.frontendUrl = getFrontendUrl();
   }
 
   /**

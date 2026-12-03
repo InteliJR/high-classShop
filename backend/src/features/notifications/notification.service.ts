@@ -5,6 +5,8 @@ import { SesService } from 'src/aws/ses.service';
 import { randomUUID } from 'crypto';
 import { validateEmail } from 'src/shared/email-validator';
 import { formatCurrency } from 'src/shared/utils/format.utils';
+import { getFrontendUrl } from 'src/shared/utils/frontend-url';
+import { resolveEmailFrom } from 'src/aws/email-sender.config';
 import {
   AppointmentConfirmedEmailDto,
   AppointmentCreatedEmailDto,
@@ -77,14 +79,8 @@ export class NotificationService {
   ) {
     // Reuse SES client from SesService
     this.sesClient = (this.sesService as any).sesClient;
-    this.fromEmail = this.configService.get(
-      'EMAIL_FROM',
-      'noreply@bmfluxbrokerage.com',
-    );
-    this.frontendUrl = this.configService.get(
-      'FRONTEND_URL',
-      'http://localhost:5173',
-    );
+    this.fromEmail = resolveEmailFrom(this.configService);
+    this.frontendUrl = getFrontendUrl();
     this.notificationsEnabled =
       this.configService.get('NOTIFICATIONS_ENABLED', 'true') === 'true';
 
