@@ -1,0 +1,154 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getActiveProductsPage } from "../services/product-search.service";
+import type { Product, SpecialityType } from "../types/types";
+
+export const PRODUCT_SEARCH_DEBOUNCE_MS = 300;
+
+interface UseActiveProductSearchOptions {
+  // Sem categoria (ou com `enabled` falso) nada é buscado e a lista fica vazia.
+  productType: SpecialityType | null | undefined;
+  specialistId?: string;
+  perPage: number;
+  enabled?: boolean;
+}
+
+/**
+ * Seletor de produtos ativos com busca e paginação no servidor.
+ *
+ * Mesma abordagem da "Gestão de Produtos" (#270): a busca digitada é aplicada
+ * com debounce e só a resposta da última requisição vale, porque digitar
+ * rápido dispara várias e elas podem voltar fora de ordem. "Carregar mais"
+ * acrescenta a próxima página, então nenhum produto fica fora do alcance por
+ * causa do limite de 100 itens por página do backend.
+ */
+export function useActiveProductSearch({
+  productType,
+  specialistId,
+  perPage,
+  enabled = true,
+}: UseActiveProductSearchOptions) {
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [products, setProducts] = useState<Product[]>([]);
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const latestRequest = useRef(0);
+  const active = Boolean(enabled && productType);
+
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setSearch(searchInput.trim()),
+      PRODUCT_SEARCH_DEBOUNCE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const fetchPage = useCallback(
+    async (targetPage: number, append: boolean) => {
+      if (!active || !productType) return;
+      const requestId = ++latestRequest.current;
+      if (append) setLoadingMore(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        const { products: pageProducts, pagination } =
+          await getActiveProductsPage(productType, {
+            page: targetPage,
+            perPage,
+            search,
+            specialistId,
+          });
+        if (requestId !== latestRequest.current) return;
+        setProducts((current) => {
+          if (!append) return pageProducts;
+          // Ordem estável no backend, mas um produto criado entre duas páginas
+          // empurra os demais; sem isso o mesmo item apareceria duas vezes.
+          const seen = new Set(current.map((product) => product.id));
+          return [
+            ...current,
+            ...pageProducts.filter((product) => !seen.has(product.id)),
+          ];
+        });
+        setPage(pagination.current_page);
+        setTotal(pagination.total);
+        setHasMore(Boolean(pagination.has_next));
+      } catch (caught) {
+        if (requestId !== latestRequest.current) return;
+        console.error("Erro ao buscar produtos:", caught);
+        if (!append) {
+          setProducts([]);
+          setTotal(0);
+          setHasMore(false);
+        }
+        setError(
+          (caught as { friendlyMessage?: string })?.friendlyMessage ??
+            "Não foi possível carregar os produtos.",
+        );
+      } finally {
+        if (requestId === latestRequest.current) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      }
+    },
+    [active, productType, specialistId, perPage, search],
+  );
+
+  // Busca, categoria ou especialista novos sempre recomeçam da primeira página.
+  useEffect(() => {
+    if (!active) {
+      latestRequest.current++;
+      setProducts([]);
+      setPage(0);
+      setTotal(0);
+      setHasMore(false);
+      setLoading(false);
+      setLoadingMore(false);
+      setError(null);
+      return;
+    }
+    void fetchPage(1, false);
+  }, [active, fetchPage]);
+
+  // Enquanto a busca digitada não foi aplicada (debounce), carregar mais
+  // traria a página seguinte do termo antigo.
+  const searchPending = searchInput.trim() !== search;
+
+  const loadMore = useCallback(() => {
+    if (loading || loadingMore || !hasMore || searchPending) return;
+    void fetchPage(page + 1, true);
+  }, [loading, loadingMore, hasMore, searchPending, fetchPage, page]);
+
+  const retry = useCallback(() => {
+    void fetchPage(1, false);
+  }, [fetchPage]);
+
+  // Limpa o termo na hora, sem esperar o debounce (ex.: ao fechar um modal).
+  const clearSearch = useCallback(() => {
+    setSearchInput("");
+    setSearch("");
+  }, []);
+
+  return {
+    products,
+    total,
+    hasMore,
+    // Cobre também o intervalo entre ativar e o efeito disparar a 1ª busca,
+    // para a tela não piscar "nenhum produto" antes de carregar.
+    loading: loading || (active && page === 0 && !error),
+    loadingMore,
+    error,
+    searchInput,
+    setSearchInput,
+    search,
+    searchPending,
+    loadMore,
+    retry,
+    clearSearch,
+  };
+}

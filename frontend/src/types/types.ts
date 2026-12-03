@@ -21,6 +21,8 @@ export type tipoAeronaveValues = string
 // Filtros
 // Carro
 export interface FiltersCarMeta {
+  // Busca textual no servidor: marca, modelo, estado ou ano exato (4 dígitos)
+  search?: string;
     marca?: string;
     modelo?: string;
     ano_min?: number;
@@ -38,6 +40,8 @@ export interface FiltersCarMeta {
 }
 //Barco
 export interface FiltersBoatsMeta {
+  // Busca textual no servidor: marca, modelo, estado ou ano exato (4 dígitos)
+  search?: string;
   marca?: string;
   modelo?: string;
   ano_min?: number;
@@ -55,6 +59,8 @@ export interface FiltersBoatsMeta {
 } 
 // Aeronave
 export interface FiltersAircraftsMeta {
+  // Busca textual no servidor: marca, modelo, estado ou ano exato (4 dígitos)
+  search?: string;
   marca?: string;
   modelo?: string;
   ano_min?: number;
