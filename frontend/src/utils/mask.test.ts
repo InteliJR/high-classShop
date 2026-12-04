@@ -6,6 +6,7 @@ import {
   applyCepMask,
   applyRgMask,
   applyPhoneMask,
+  applyPhoneInputMask,
   formatPhone,
   toBrazilianLocalPhone,
 } from "./mask";
@@ -146,5 +147,20 @@ describe("toBrazilianLocalPhone", () => {
     [null, null],
   ])("%j → %j", (input, expected) => {
     expect(toBrazilianLocalPhone(input)).toBe(expected);
+  });
+});
+
+describe("applyPhoneInputMask", () => {
+  it("sem \"+\" é a máscara de digitação de sempre", () => {
+    expect(applyPhoneInputMask("11987654321")).toBe("(11) 98765-4321");
+    expect(applyPhoneInputMask("119876543219")).toBe("(11) 98765-4321");
+  });
+
+  it("com +55 vira o formato local", () => {
+    expect(applyPhoneInputMask("+55 21 91234-5678")).toBe("(21) 91234-5678");
+  });
+
+  it("não corta um número de outro país num número brasileiro", () => {
+    expect(applyPhoneInputMask("+1 415 555 01009")).toBe("+1 415 555 01009");
   });
 });

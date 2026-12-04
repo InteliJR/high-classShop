@@ -125,3 +125,16 @@ export function formatPhone(value: string | null | undefined): string {
   const local = toBrazilianLocalPhone(value);
   return local ? applyPhoneMask(local) : (value?.trim() ?? "");
 }
+
+/**
+ * Máscara do campo de telefone quando ele pode vir preenchido com um valor
+ * salvo fora do padrão local (ex.: "+1 415 555 0100"). Sem "+", é a máscara
+ * de digitação de sempre. Com "+", um número brasileiro (+55) vira o formato
+ * local e qualquer outro fica como está: cortar em 11 dígitos o transformaria
+ * num número brasileiro errado, que o perfil salvaria sem aviso.
+ */
+export function applyPhoneInputMask(value: string): string {
+  if (!value.trimStart().startsWith("+")) return applyPhoneMask(value);
+  const local = toBrazilianLocalPhone(value);
+  return local ? applyPhoneMask(local) : value;
+}

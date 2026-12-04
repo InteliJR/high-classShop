@@ -109,6 +109,18 @@ describe("ProfilePage phone", () => {
     },
   );
 
+  it("does not save an edited phone from another country as a wrong local number", async () => {
+    vi.mocked(getUserById).mockResolvedValue({ ...profile, phone: "+1 415 555 0100" });
+    renderPage("CUSTOMER");
+    const input = await phoneInput();
+    await waitFor(() => expect(input.value).toBe("+1 415 555 0100"));
+    fireEvent.change(input, { target: { value: "+1 415 555 01009" } });
+    expect(input.value).toBe("+1 415 555 01009");
+    save();
+    expect(await screen.findByText("Informe o telefone com DDD: (11) 99999-9999.")).toBeTruthy();
+    expect(updateUser).not.toHaveBeenCalled();
+  });
+
   it("sends the edited phone as local digits", async () => {
     vi.mocked(getUserById).mockResolvedValue({ ...profile, phone: "5511987654321" });
     renderPage("CUSTOMER");

@@ -20,7 +20,7 @@ import {
   removeAdvisor,
   type AdvisorRecord,
 } from "../../services/advisor.service";
-import { applyDocumentMask, applyRgMask, applyPhoneMask, formatPhone, stripFormatting } from "../../utils/mask";
+import { applyDocumentMask, applyRgMask, applyPhoneInputMask, formatPhone, stripFormatting } from "../../utils/mask";
 
 /**
  * CustomerProfilePage
@@ -240,7 +240,7 @@ export default function CustomerProfilePage() {
   const MASKED_FIELDS: Record<string, (value: string) => string> = {
     cpf: applyDocumentMask,
     rg: applyRgMask,
-    phone: applyPhoneMask,
+    phone: applyPhoneInputMask,
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -267,6 +267,12 @@ export default function CustomerProfilePage() {
 
       const cleanPhone = stripFormatting(formData.phone);
       if (cleanPhone && formData.phone !== loadedPhone) {
+        // O backend só aceita DDD + número. Um telefone fora do padrão que
+        // foi editado (ex.: "+1 ...") para aqui com uma mensagem clara.
+        if (!/^\d{10,11}$/.test(cleanPhone)) {
+          setError("Informe o telefone com DDD: (11) 99999-9999.");
+          return;
+        }
         dataToUpdate.phone = cleanPhone;
       }
 
