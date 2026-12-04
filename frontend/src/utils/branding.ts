@@ -9,11 +9,13 @@ export function getUserCompany(user: UserProps | null): CompanyBranding | null {
   return user?.company ?? user?.consultant?.company ?? null;
 }
 
+// A marca do whitelabel (/i/:slug) é só para o visitante: logado, vale a
+// empresa do próprio usuário, ou a da plataforma se ele não tiver uma.
 export function getActiveCompany(
   user: UserProps | null,
   whitelabelCompany: CompanyBranding | null,
 ): CompanyBranding | null {
-  return getUserCompany(user) ?? whitelabelCompany;
+  return user ? getUserCompany(user) : whitelabelCompany;
 }
 
 export function getBrandColors(company: CompanyBranding | null) {
@@ -45,12 +47,19 @@ export function getLogoSource(logo?: string | null): string | null {
     logo.startsWith("http://") ||
     logo.startsWith("https://") ||
     logo.startsWith("data:") ||
-    logo.startsWith("/")
+    // "/9j/" é o começo de um JPEG em base64, não um caminho.
+    (logo.startsWith("/") && !logo.startsWith("/9j/"))
   ) {
     return logo;
   }
 
-  return `data:image/png;base64,${logo}`;
+  // Base64 cru dos logos legados: o tipo sai do começo do próprio conteúdo.
+  const mime = logo.startsWith("PHN2Zy") || logo.startsWith("PD94bWw")
+    ? "image/svg+xml"
+    : logo.startsWith("/9j/")
+      ? "image/jpeg"
+      : "image/png";
+  return `data:${mime};base64,${logo}`;
 }
 
 // Resolve a melhor URL pra exibir um logo: prioriza logoUrl (signed S3) e cai

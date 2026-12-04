@@ -121,7 +121,8 @@ export default function RegisterPage() {
         registerData.consultant_id = consultantId;
       }
 
-      if (whitelabelCompany?.slug) {
+      // Convite (?ref=) já define o vínculo: o escritório visitado antes não vale.
+      if (registrationMode === 'public' && whitelabelCompany?.slug) {
         registerData.company_slug = whitelabelCompany.slug;
       }
 
