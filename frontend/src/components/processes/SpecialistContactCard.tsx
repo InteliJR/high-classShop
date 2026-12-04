@@ -1,5 +1,6 @@
 import { Mail, MessageSquare, Phone } from "lucide-react";
 import { buildWhatsAppHref } from "../../lib/whatsapp";
+import { formatPhone } from "../../utils/mask";
 import type { Process } from "../../services/processes.service";
 import { useAuth } from "../../store/authStateManager";
 import CopyableContact from "./CopyableContact";
@@ -25,7 +26,7 @@ export default function SpecialistContactCard({ process }: { process: Process })
     .filter(Boolean)
     .join(" ");
   const email = specialist?.email?.trim();
-  const phone = specialist?.phone?.trim();
+  const phone = formatPhone(specialist?.phone);
   const whatsAppHref = phone ? buildWhatsAppHref(phone) : null;
 
   return (

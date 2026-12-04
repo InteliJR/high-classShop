@@ -699,14 +699,24 @@ describe("ProcessCard appointment time actions", () => {
     expect(screen.queryByText(error.message)).toBeNull();
   });
 
-  it.each(["(11) 98765-4321", "+55 11 98765-4321"])("renders safe WhatsApp and preserves the original phone %s", (phone) => {
+  it.each(["(11) 98765-4321", "11987654321", "+55 11 98765-4321", "5511987654321"])("renders safe WhatsApp and the client phone %s in the local format", async (phone) => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     renderCard({ ...baseProcess, client: { ...baseProcess.client!, email: "cliente@example.com", phone } });
     const link = screen.getByRole("link", { name: /WhatsApp/i });
     expect(link.getAttribute("href")).toBe("https://wa.me/5511987654321");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(screen.getByText(phone)).toBeTruthy();
-    expect(screen.getByRole("button", { name: `Copiar telefone do cliente: ${phone}` })).toBeTruthy();
+    expect(screen.getByText("(11) 98765-4321")).toBeTruthy();
+    expect(screen.queryByText(/\(55\)|\+55/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Copiar telefone do cliente: (11) 98765-4321" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("(11) 98765-4321"));
+  });
+
+  it("shows a non-Brazilian phone as stored, without a WhatsApp link to a wrong number", () => {
+    renderCard({ ...baseProcess, client: { ...baseProcess.client!, phone: " +1 415 555 0100 " } });
+    expect(screen.getByText("+1 415 555 0100")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /WhatsApp/i })).toBeNull();
   });
 
   it.each(["123", "ligar para ramal 42", null])("never generates WhatsApp for invalid/absent phone %s", (phone) => {
