@@ -6,6 +6,7 @@ import ForgotPasswordPage from "../pages/auth/ForgotPasswordPage";
 import ResetPasswordPage from "../pages/auth/ResetPasswordPage";
 import RegisterPage from "../pages/auth/RegisterPage";
 import ProtectedRoute from "./ProtectedRoute";
+import ProcessLinkRedirect from "./ProcessLinkRedirect";
 import ConsultantDashboard from "../pages/consultant/ConsultantDashboard";
 import ConsultantClientsPage from "../pages/consultant/ConsultantClientsPage";
 import ConsultantProcessesPage from "../pages/consultant/ConsultantProcessesPage";
@@ -494,6 +495,15 @@ export default function RouterApp() {
             <MeetingRoomPage />
           </ProtectedRoute>
         </MainLayout>
+      ),
+    },
+    // Links de e-mail: /processes/:id → página de processos do papel logado
+    {
+      path: "/processes/:processId",
+      element: (
+        <ProtectedRoute>
+          <ProcessLinkRedirect />
+        </ProtectedRoute>
       ),
     },
     // Advisor routes

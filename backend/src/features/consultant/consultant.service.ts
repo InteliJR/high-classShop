@@ -12,6 +12,7 @@ import { SendInvitationDto } from './dto/send-invitation.dto';
 import { CreateConsultantProcessDto } from './dto/create-consultant-process.dto';
 import { SesService } from 'src/aws/ses.service';
 import { ProcessesService } from 'src/features/processes/processes.service';
+import { getFrontendUrl } from 'src/shared/utils/frontend-url';
 
 @Injectable()
 export class ConsultantService {
@@ -83,7 +84,7 @@ export class ConsultantService {
       consultantId,
       sendInvitationDto.email,
     );
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    const frontendUrl = getFrontendUrl();
     const registrationLink = `${frontendUrl}/register?ref=${referralToken}`;
 
     try {

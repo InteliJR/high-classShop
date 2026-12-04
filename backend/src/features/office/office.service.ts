@@ -19,6 +19,7 @@ import { OfficeUpdateCompanyDto } from './dto/update-company.dto';
 import { OfficeUpdateConsultantDto } from './dto/update-consultant.dto';
 import { OfficeCreateProcessDto } from './dto/create-process.dto';
 import { ProcessesService } from 'src/features/processes/processes.service';
+import { getFrontendUrl } from 'src/shared/utils/frontend-url';
 
 interface Scope {
   companyId: string | null;
@@ -331,7 +332,7 @@ export class OfficeService {
       { secret: jwtConstants.referral, expiresIn: '7d' },
     );
 
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    const frontendUrl = getFrontendUrl();
     const inviteLink = `${frontendUrl}/register-consultant?invite=${token}`;
 
     setImmediate(() => {

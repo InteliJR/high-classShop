@@ -5,6 +5,13 @@ import { SesService } from 'src/aws/ses.service';
 import { randomUUID } from 'crypto';
 import { validateEmail } from 'src/shared/email-validator';
 import { formatCurrency } from 'src/shared/utils/format.utils';
+import { getFrontendUrl } from 'src/shared/utils/frontend-url';
+import { resolveEmailFrom } from 'src/aws/email-sender.config';
+import {
+  EMAIL_FOOTER_TEXT,
+  escapeHtml,
+  renderInviteEmailHtml,
+} from 'src/aws/invite-email.layout';
 import {
   AppointmentConfirmedEmailDto,
   AppointmentCreatedEmailDto,
@@ -26,14 +33,10 @@ import {
   WelcomeEmailDto,
 } from './dto/notification-email.dto';
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
+// Datas/horários dos e-mails sempre no fuso de Brasília: o container
+// (Railway/Docker) roda em UTC por padrão e, sem timeZone explícito, o horário
+// da reunião sairia com 3h a mais.
+const EMAIL_TIME_ZONE = 'America/Sao_Paulo';
 
 // ============================================================================
 // NOTIFICATION SERVICE
@@ -77,14 +80,8 @@ export class NotificationService {
   ) {
     // Reuse SES client from SesService
     this.sesClient = (this.sesService as any).sesClient;
-    this.fromEmail = this.configService.get(
-      'EMAIL_FROM',
-      'noreply@bmfluxbrokerage.com',
-    );
-    this.frontendUrl = this.configService.get(
-      'FRONTEND_URL',
-      'http://localhost:5173',
-    );
+    this.fromEmail = resolveEmailFrom(this.configService);
+    this.frontendUrl = getFrontendUrl();
     this.notificationsEnabled =
       this.configService.get('NOTIFICATIONS_ENABLED', 'true') === 'true';
 
@@ -278,6 +275,7 @@ export class NotificationService {
       CONSULTANT: '/consultant/dashboard',
       SPECIALIST: '/specialist/dashboard',
       ADMIN: '/admin/dashboard',
+      OFFICE: '/office/dashboard',
     };
 
     return paths[role] || '/login';
@@ -337,7 +335,7 @@ Seu cadastro na BMF Lux Brokerage foi concluído com sucesso.
 Acesse a plataforma:
 ${destinationUrl}
 
-BMF Lux Brokerage - Marketplace de Bens de Luxo
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely('WELCOME', data.email, subject, html, text);
@@ -382,6 +380,7 @@ BMF Lux Brokerage - Marketplace de Bens de Luxo
             <p style="margin: 8px 0; color: #334155;"><strong>Data:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleDateString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               weekday: 'long',
               year: 'numeric',
               month: 'long',
@@ -390,6 +389,7 @@ BMF Lux Brokerage - Marketplace de Bens de Luxo
             <p style="margin: 8px 0; color: #334155;"><strong>Horário:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleTimeString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               hour: '2-digit',
               minute: '2-digit',
             })}</p>
@@ -421,13 +421,13 @@ Olá ${data.clientName},
 
 O especialista ${data.specialistName} confirmou sua reunião!
 
-Data: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR')}
-Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR')}
+Data: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
+Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
 Produto: ${data.productDetails}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para ver os detalhes da reunião.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -453,7 +453,7 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para ver os detalhes da r
       new Date(date).toLocaleString('pt-BR', {
         dateStyle: 'short',
         timeStyle: 'short',
-        timeZone: 'America/Sao_Paulo',
+        timeZone: EMAIL_TIME_ZONE,
       });
     const previous = formatDateTime(data.previousAppointmentDate);
     const next = formatDateTime(data.appointmentDate);
@@ -488,6 +488,8 @@ Novo horário definitivo: ${next}
 Produto: ${data.productDetails}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para ver o processo.
+
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -563,7 +565,7 @@ Este link expira em ${data.expiresInMinutes} minutos.
 
 Se você não solicitou essa alteração, ignore este email.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -649,7 +651,7 @@ ${data.message ? `Mensagem: ${data.message}` : ''}
 
 Acesse ${this.frontendUrl}/processes/${data.processId}/negotiation para responder.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -764,7 +766,7 @@ ${
     : 'A comissão será processada conforme acordado no contrato.'
 }
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -818,6 +820,7 @@ ${
             <p style="margin: 8px 0; color: #334155;"><strong>Data:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleDateString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               weekday: 'long',
               year: 'numeric',
               month: 'long',
@@ -826,6 +829,7 @@ ${
             <p style="margin: 8px 0; color: #334155;"><strong>Horário:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleTimeString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               hour: '2-digit',
               minute: '2-digit',
             })}</p>
@@ -858,14 +862,14 @@ Olá ${data.specialistName},
 
 O cliente ${data.clientName} criou um novo agendamento com você.
 
-Data: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR')}
-Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR')}
+Data: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
+Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
 Cliente: ${data.clientName}
 Produto: ${data.productDetails}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para confirmar.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -911,6 +915,7 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para confirmar.
             <p style="margin: 8px 0; color: #334155;"><strong>Data Original:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleDateString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               weekday: 'long',
               year: 'numeric',
               month: 'long',
@@ -919,6 +924,7 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para confirmar.
             <p style="margin: 8px 0; color: #334155;"><strong>Horário:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleTimeString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               hour: '2-digit',
               minute: '2-digit',
             })}</p>
@@ -953,8 +959,8 @@ Olá ${data.recipientName},
 
 ${data.cancellerName} cancelou o agendamento.
 
-Data Original: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR')}
-Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR')}
+Data Original: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
+Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
 Produto: ${data.productDetails}
 Cancelado por: ${data.wasClient ? 'Cliente' : 'Especialista'}
 
@@ -964,7 +970,7 @@ ${
     : 'Entre em contato conosco se tiver dúvidas ou quiser marcar uma nova reunião.'
 }
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1038,7 +1044,7 @@ A reunião do seu cliente ${data.clientName} com o especialista ${data.specialis
 Processo: ${data.processId}
 Acesse a reunião em: ${data.platformMeetingUrl}
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1112,7 +1118,7 @@ Processo: ${data.processId}
 Acesse a reunião em: ${data.platformMeetingUrl}
 ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1189,7 +1195,7 @@ Processo: ${data.processId}
 Acesse a reuniao em: ${data.platformMeetingUrl}
 ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1220,11 +1226,17 @@ ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
     const formattedDate = new Date(data.appointmentDate).toLocaleDateString(
       'pt-BR',
-      { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' },
+      {
+        timeZone: EMAIL_TIME_ZONE,
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      },
     );
     const formattedTime = new Date(data.appointmentDate).toLocaleTimeString(
       'pt-BR',
-      { hour: '2-digit', minute: '2-digit' },
+      { timeZone: EMAIL_TIME_ZONE, hour: '2-digit', minute: '2-digit' },
     );
 
     const html = `
@@ -1275,7 +1287,7 @@ Processo: ${data.processId}
 
 Acesse: ${this.frontendUrl}/processes/${data.processId}/meeting
 
-BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1357,7 +1369,7 @@ O próximo passo é a geração e assinatura do contrato. Em breve você receber
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1439,7 +1451,7 @@ Não desista! Muitas negociações bem-sucedidas passam por várias rodadas de p
 
 Acesse ${this.frontendUrl}/processes/${data.processId}/negotiation para continuar negociando.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1543,7 +1555,7 @@ ${data.reason ? `Detalhes: ${data.reason}` : ''}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1658,7 +1670,7 @@ Em breve você receberá um email do DocuSign com o link para assinatura eletrô
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1758,7 +1770,7 @@ ${data.docusignLink}
 
 Você também receberá um email diretamente do DocuSign com o mesmo link.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1926,7 +1938,7 @@ Contrato ID: ${data.contractId}
 
 ${config.action}
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1941,54 +1953,20 @@ ${config.action}
   async sendAdvisorInviteEmail(data: AdvisorInviteEmailDto): Promise<void> {
     const subject = `Convite para ser Assessor — ${data.customerName} | BMF Lux Brokerage`;
 
-    const html = `
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
-<body style="margin:0;padding:0;background-color:#f8fafc;font-family:Arial,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f8fafc;padding:40px 20px;">
-    <tr><td align="center">
-      <table width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e2e8f0;max-width:600px;width:100%;">
-        <tr>
-          <td style="background-color:#1e293b;padding:32px 40px;">
-            <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:600;">BMF Lux Brokerage</h1>
-            <p style="margin:8px 0 0;color:#94a3b8;font-size:14px;">Marketplace de Bens de Luxo</p>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:40px;">
-            <h2 style="margin:0 0 16px;color:#1e293b;font-size:20px;font-weight:600;">Convite para Assessor</h2>
-            <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.6;">
-              <strong>${data.customerName}</strong> convidou você para ser assessor pessoal na plataforma BMF Lux Brokerage.
-            </p>
-            <p style="margin:0 0 24px;color:#475569;font-size:15px;line-height:1.6;">
-              Como assessor, você terá acesso ao acompanhamento dos processos de negociação do cliente.
-            </p>
-            <div style="background-color:#f8fafc;border-left:4px solid #1e293b;border-radius:4px;padding:16px 20px;margin-bottom:24px;">
-              <p style="margin:0;color:#475569;font-size:14px;">
-                Para aceitar, você precisa ter uma conta na plataforma. Caso não tenha, registre-se primeiro com este mesmo e-mail.
-              </p>
-            </div>
-            <a href="${data.acceptUrl}" style="display:inline-block;padding:14px 32px;background-color:#1e293b;color:#ffffff;text-decoration:none;border-radius:6px;font-size:15px;font-weight:600;">
-              Aceitar Convite
-            </a>
-            <p style="margin:24px 0 0;color:#94a3b8;font-size:12px;">
-              Este link expira em 7 dias. Se você não esperava este e-mail, ignore-o.
-            </p>
-          </td>
-        </tr>
-        <tr>
-          <td style="background-color:#f8fafc;padding:24px 40px;border-top:1px solid #e2e8f0;">
-            <p style="margin:0;color:#94a3b8;font-size:12px;text-align:center;">
-              BMF Lux Brokerage &mdash; Marketplace de Bens de Luxo
-            </p>
-          </td>
-        </tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`.trim();
+    const html = renderInviteEmailHtml({
+      title: 'Convite para Assessor',
+      paragraphs: [
+        `<strong>${escapeHtml(data.customerName)}</strong> convidou você para ser assessor pessoal na plataforma BMF Lux Brokerage.`,
+        'Como assessor, você terá acesso ao acompanhamento dos processos de negociação do cliente.',
+      ],
+      highlight:
+        'Para aceitar, você precisa ter uma conta na plataforma. Caso não tenha, registre-se primeiro com este mesmo e-mail.',
+      buttonLabel: 'Aceitar Convite',
+      url: data.acceptUrl,
+      notes: [
+        'Este link expira em 7 dias. Se você não esperava este e-mail, ignore-o.',
+      ],
+    });
 
     const text = `
 Convite para Assessor — BMF Lux Brokerage
