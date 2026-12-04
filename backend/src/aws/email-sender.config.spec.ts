@@ -6,6 +6,7 @@ import {
   resolveSesRegion,
 } from './email-sender.config';
 import { SesService } from './ses.service';
+import { EMAIL_FOOTER_TEXT } from './invite-email.layout';
 
 function configWith(env: Record<string, string | undefined>) {
   return {
@@ -119,11 +120,54 @@ describe('SesService remetente', () => {
     );
 
     expect(send).toHaveBeenCalledTimes(4);
-    const year = String(new Date().getFullYear());
     for (const [command] of send.mock.calls) {
       const serialized = JSON.stringify(command.input);
       expect(serialized).not.toMatch(/inteli/i);
-      expect(serialized).toContain(`© ${year} BMF Lux Brokerage`);
     }
+  });
+
+  it('todos os convites usam o layout padrão dos e-mails, sem emoji', async () => {
+    const service = new SesService(
+      configWith({ ...baseEnv, JWT_SECRET_REFERRAL: 'segredo' }),
+      new JwtService({}),
+    );
+    const send = jest.fn().mockResolvedValue({ MessageId: 'm-1' });
+    (service as any).sesClient = { send };
+    await service.sendRegistrationEmail('a@example.com', 'c-1', 'Consultor');
+    await service.sendConsultantInviteEmail('a@example.com', 'https://x', 'E');
+    await service.sendOfficeInviteEmail('a@example.com', 'https://x', 'E');
+    await service.sendSpecialistInviteEmail(
+      'a@example.com',
+      'https://x',
+      'BOAT',
+    );
+
+    expect(send).toHaveBeenCalledTimes(4);
+    for (const [command] of send.mock.calls) {
+      const html: string = command.input.Message.Body.Html.Data;
+      const text: string = command.input.Message.Body.Text.Data;
+      expect(html).toContain('background-color: #1e293b');
+      expect(html).toContain(
+        'BMF Lux Brokerage &mdash; Marketplace de Bens de Luxo',
+      );
+      expect(html).not.toMatch(/#1a1a1a|#007bff/i);
+      expect(text).toContain(EMAIL_FOOTER_TEXT);
+      expect(html + text).not.toMatch(/\p{Extended_Pictographic}/u);
+    }
+  });
+
+  it('escapa o nome do escritório no HTML do convite', async () => {
+    const service = new SesService(configWith(baseEnv), new JwtService({}));
+    const send = jest.fn().mockResolvedValue({ MessageId: 'm-1' });
+    (service as any).sesClient = { send };
+    await service.sendOfficeInviteEmail(
+      'a@example.com',
+      'https://x',
+      '<b>Escritório</b>',
+    );
+
+    const html: string = send.mock.calls[0][0].input.Message.Body.Html.Data;
+    expect(html).toContain('&lt;b&gt;Escritório&lt;/b&gt;');
+    expect(html).not.toContain('<b>Escritório</b>');
   });
 });

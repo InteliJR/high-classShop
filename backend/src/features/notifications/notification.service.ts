@@ -7,6 +7,7 @@ import { validateEmail } from 'src/shared/email-validator';
 import { formatCurrency } from 'src/shared/utils/format.utils';
 import { getFrontendUrl } from 'src/shared/utils/frontend-url';
 import { resolveEmailFrom } from 'src/aws/email-sender.config';
+import { renderInviteEmailHtml } from 'src/aws/invite-email.layout';
 import {
   AppointmentConfirmedEmailDto,
   AppointmentCreatedEmailDto,
@@ -1955,54 +1956,20 @@ ${config.action}
   async sendAdvisorInviteEmail(data: AdvisorInviteEmailDto): Promise<void> {
     const subject = `Convite para ser Assessor — ${data.customerName} | BMF Lux Brokerage`;
 
-    const html = `
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
-<body style="margin:0;padding:0;background-color:#f8fafc;font-family:Arial,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f8fafc;padding:40px 20px;">
-    <tr><td align="center">
-      <table width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e2e8f0;max-width:600px;width:100%;">
-        <tr>
-          <td style="background-color:#1e293b;padding:32px 40px;">
-            <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:600;">BMF Lux Brokerage</h1>
-            <p style="margin:8px 0 0;color:#94a3b8;font-size:14px;">Marketplace de Bens de Luxo</p>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:40px;">
-            <h2 style="margin:0 0 16px;color:#1e293b;font-size:20px;font-weight:600;">Convite para Assessor</h2>
-            <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.6;">
-              <strong>${data.customerName}</strong> convidou você para ser assessor pessoal na plataforma BMF Lux Brokerage.
-            </p>
-            <p style="margin:0 0 24px;color:#475569;font-size:15px;line-height:1.6;">
-              Como assessor, você terá acesso ao acompanhamento dos processos de negociação do cliente.
-            </p>
-            <div style="background-color:#f8fafc;border-left:4px solid #1e293b;border-radius:4px;padding:16px 20px;margin-bottom:24px;">
-              <p style="margin:0;color:#475569;font-size:14px;">
-                Para aceitar, você precisa ter uma conta na plataforma. Caso não tenha, registre-se primeiro com este mesmo e-mail.
-              </p>
-            </div>
-            <a href="${data.acceptUrl}" style="display:inline-block;padding:14px 32px;background-color:#1e293b;color:#ffffff;text-decoration:none;border-radius:6px;font-size:15px;font-weight:600;">
-              Aceitar Convite
-            </a>
-            <p style="margin:24px 0 0;color:#94a3b8;font-size:12px;">
-              Este link expira em 7 dias. Se você não esperava este e-mail, ignore-o.
-            </p>
-          </td>
-        </tr>
-        <tr>
-          <td style="background-color:#f8fafc;padding:24px 40px;border-top:1px solid #e2e8f0;">
-            <p style="margin:0;color:#94a3b8;font-size:12px;text-align:center;">
-              BMF Lux Brokerage &mdash; Marketplace de Bens de Luxo
-            </p>
-          </td>
-        </tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`.trim();
+    const html = renderInviteEmailHtml({
+      title: 'Convite para Assessor',
+      paragraphs: [
+        `<strong>${escapeHtml(data.customerName)}</strong> convidou você para ser assessor pessoal na plataforma BMF Lux Brokerage.`,
+        'Como assessor, você terá acesso ao acompanhamento dos processos de negociação do cliente.',
+      ],
+      highlight:
+        'Para aceitar, você precisa ter uma conta na plataforma. Caso não tenha, registre-se primeiro com este mesmo e-mail.',
+      buttonLabel: 'Aceitar Convite',
+      url: data.acceptUrl,
+      notes: [
+        'Este link expira em 7 dias. Se você não esperava este e-mail, ignore-o.',
+      ],
+    });
 
     const text = `
 Convite para Assessor — BMF Lux Brokerage
