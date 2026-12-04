@@ -52,6 +52,23 @@ export function buildRangeCondition(
   };
 }
 
+const PRODUCT_CURRENCIES = ['BRL', 'USD'] as const;
+
+/**
+ * Moeda da listagem. Sem cotação na plataforma, uma faixa de preço só faz
+ * sentido numa moeda: com `valor` filtrado, só entram produtos na moeda pedida
+ * (BRL se nenhuma válida vier). Sem faixa, a moeda só filtra se for informada.
+ * Chamar depois de `applyRangeFilters`.
+ */
+export function applyCurrencyFilter(
+  where: Record<string, unknown>,
+  currency: unknown,
+): void {
+  const valid = PRODUCT_CURRENCIES.find((c) => c === currency);
+  if (valid) where.currency = valid;
+  else if (where.valor) where.currency = 'BRL';
+}
+
 /** Aplica cada faixa válida em `where[campo]`. */
 export function applyRangeFilters(
   where: Record<string, unknown>,

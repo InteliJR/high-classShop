@@ -25,7 +25,10 @@ import {
   ProductImageInput,
 } from '../products/product-image-preparation';
 import { buildProductSearchConditions } from 'src/shared/helpers/product-search.helper';
-import { applyRangeFilters } from 'src/shared/helpers/product-range.helper';
+import {
+  applyCurrencyFilter,
+  applyRangeFilters,
+} from 'src/shared/helpers/product-range.helper';
 
 @Injectable()
 export class BoatsService {
@@ -170,6 +173,7 @@ export class BoatsService {
       },
       valor: { min: appliedFilters?.preco_min, max: appliedFilters?.preco_max },
     });
+    applyCurrencyFilter(where, appliedFilters?.currency);
 
     // Filtro por especialista (usado na tela "Meus Produtos")
     if (appliedFilters?.specialist_id) {
