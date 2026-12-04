@@ -163,6 +163,34 @@ describe("ProductSelectorModal", () => {
     expect(screen.queryByRole("button", { name: "Carregar mais" })).toBeNull();
   });
 
+  it("mantém a lista na tela enquanto uma busca nova carrega", async () => {
+    let resolveSearch!: (value: ReturnType<typeof pageResult>) => void;
+    getPage
+      .mockResolvedValueOnce(
+        pageResult([boat("b1", "Magellano 60")], { total: 121, has_next: true }),
+      )
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (resolveSearch = resolve)),
+      );
+
+    renderModal();
+    await screen.findByText("Azimut Magellano 60");
+
+    fireEvent.change(screen.getByLabelText("Buscar produtos"), {
+      target: { value: "2012" },
+    });
+
+    expect(await screen.findByText("Buscando...")).toBeTruthy();
+    expect(screen.getByText("Azimut Magellano 60")).toBeTruthy();
+    expect(screen.queryByText("Carregando seus produtos...")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Carregar mais" })).toBeNull();
+
+    resolveSearch(pageResult([boat("b-old", "Flybridge 68", 2012)]));
+
+    expect(await screen.findByText("Azimut Flybridge 68")).toBeTruthy();
+    expect(screen.queryByText("Buscando...")).toBeNull();
+  });
+
   it("avisa quando a busca não encontra produtos ativos", async () => {
     getPage
       .mockResolvedValueOnce(pageResult([boat("b1", "Magellano 60")]))

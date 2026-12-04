@@ -96,6 +96,10 @@ export default function ProductSelectorModal({
   const productItems = catalog.products.map((product) =>
     toProductItem(product, specialistSpeciality),
   );
+  // O spinner grande só aparece na primeira carga; numa busca nova a lista
+  // anterior fica na tela (esmaecida) até a resposta chegar, sem piscar.
+  const initialLoading = catalog.loading && productItems.length === 0;
+  const refreshing = catalog.loading && productItems.length > 0;
 
   const productTypeConfig: Record<
     SpecialityType,
@@ -254,7 +258,7 @@ export default function ProductSelectorModal({
               </div>
 
               {/* Products List */}
-              {catalog.loading ? (
+              {initialLoading ? (
                 <div className="flex flex-col items-center justify-center py-12 gap-4">
                   <Loader2 size={40} className="animate-spin text-primary" />
                   <p className="text-gray-600">Carregando seus produtos...</p>
@@ -274,13 +278,27 @@ export default function ProductSelectorModal({
                 </div>
               ) : (
                 <>
-                  <p className="text-sm text-gray-500 mb-3">
+                  <p className="flex items-center gap-2 text-sm text-gray-500 mb-3">
                     {formatShownActiveProducts(
                       productItems.length,
                       catalog.total,
                     )}
+                    {refreshing && (
+                      <span
+                        role="status"
+                        className="inline-flex items-center gap-1 text-gray-400"
+                      >
+                        <Loader2 size={14} className="animate-spin" />
+                        Buscando...
+                      </span>
+                    )}
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div
+                    className={`grid grid-cols-1 sm:grid-cols-2 gap-4 transition-opacity ${
+                      refreshing ? "opacity-60" : ""
+                    }`}
+                    aria-busy={refreshing}
+                  >
                     {productItems.map((product) => (
                       <div
                         key={`${product.type}-${product.id}`}

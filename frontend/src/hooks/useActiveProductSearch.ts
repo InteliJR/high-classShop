@@ -143,7 +143,10 @@ export function useActiveProductSearch({
   return {
     products,
     total,
-    hasMore,
+    // Durante uma busca nova (digitando ou aguardando a 1ª página) o
+    // `hasMore` ainda é do termo anterior; esconde o "Carregar mais" até a
+    // resposta chegar em vez de mostrar um botão que não faz nada.
+    hasMore: hasMore && !loading && !searchPending,
     // Cobre também o intervalo entre ativar e o efeito disparar a 1ª busca,
     // para a tela não piscar "nenhum produto" antes de carregar.
     loading: loading || (active && page === 0 && !error),

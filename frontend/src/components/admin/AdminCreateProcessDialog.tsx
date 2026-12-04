@@ -137,7 +137,8 @@ export default function AdminCreateProcessDialog({
                   productOptions.find((product) => product.id === event.target.value) ?? null,
                 )
               }
-              className="w-full rounded-lg border border-border bg-surface px-3 py-2"
+              disabled={catalog.loading}
+              className="w-full rounded-lg border border-border bg-surface px-3 py-2 disabled:opacity-50"
             >
               <option value="">
                 {catalog.loading ? "Carregando produtos…" : "Consultoria sem produto definido"}

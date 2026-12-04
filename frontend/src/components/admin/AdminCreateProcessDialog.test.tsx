@@ -85,6 +85,25 @@ describe("AdminCreateProcessDialog", () => {
     cleanup();
   });
 
+  it("desabilita o select enquanto os produtos carregam, como a calculadora", async () => {
+    let resolveFirst!: (value: ReturnType<typeof pageResult>) => void;
+    getPage.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveFirst = resolve)),
+    );
+
+    renderDialog();
+
+    const select = (await screen.findByLabelText(
+      "Produto (opcional para consultoria)",
+    )) as HTMLSelectElement;
+    await waitFor(() => expect(getPage).toHaveBeenCalledTimes(1));
+    expect(select.disabled).toBe(true);
+
+    resolveFirst(pageResult([car("c1", "911")]));
+
+    await waitFor(() => expect(select.disabled).toBe(false));
+  });
+
   it("lista só ativos do especialista, busca no servidor e cria com o produto achado", async () => {
     getPage
       .mockResolvedValueOnce(

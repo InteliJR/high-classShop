@@ -172,6 +172,36 @@ describe("useActiveProductSearch", () => {
     expect(getPage).toHaveBeenCalledTimes(1);
   });
 
+  it("esconde o carregar mais enquanto uma busca nova não volta", async () => {
+    let resolveSearch!: (value: ReturnType<typeof pageResult>) => void;
+    getPage
+      .mockResolvedValueOnce(
+        pageResult([product("p1")], { has_next: true, total: 5 }),
+      )
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (resolveSearch = resolve)),
+      );
+
+    const { result } = renderSearch({ productType: "CAR", perPage: 1 });
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+
+    act(() => result.current.setSearchInput("x"));
+    // Ainda no debounce: o has_next é do termo anterior.
+    expect(result.current.hasMore).toBe(false);
+
+    await waitFor(() => expect(getPage).toHaveBeenCalledTimes(2));
+    expect(result.current.hasMore).toBe(false);
+    // A lista anterior continua disponível enquanto a busca carrega.
+    expect(result.current.products.map((p) => p.id)).toEqual(["p1"]);
+
+    await act(async () => {
+      resolveSearch(
+        pageResult([product("x1")], { has_next: true, total: 3 }),
+      );
+    });
+    expect(result.current.hasMore).toBe(true);
+  });
+
   it("desativado ou sem categoria não chama a API e limpa a lista", async () => {
     getPage.mockResolvedValue(pageResult([product("p1")]));
 
