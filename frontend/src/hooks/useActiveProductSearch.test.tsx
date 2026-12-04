@@ -67,7 +67,8 @@ describe("useActiveProductSearch", () => {
           has_next: true,
         }),
       )
-      // p2 repetido: um produto novo criado entre as páginas empurra a lista.
+      // p2 repetido com o mesmo total: um produto criado e outro desativado
+      // entre as páginas empurram a lista.
       .mockResolvedValueOnce(
         pageResult([product("p2"), product("p3")], {
           current_page: 2,
@@ -110,6 +111,49 @@ describe("useActiveProductSearch", () => {
       specialistId: "spec-1",
     });
     expect(result.current.hasMore).toBe(false);
+  });
+
+  it("recomeça da primeira página se o total mudar ao carregar mais", async () => {
+    getPage
+      .mockResolvedValueOnce(
+        pageResult([product("p1"), product("p2")], {
+          total: 3,
+          total_pages: 2,
+          has_next: true,
+        }),
+      )
+      // p0 foi criado: a página 2 já veio deslocada.
+      .mockResolvedValueOnce(
+        pageResult([product("p2"), product("p3")], {
+          current_page: 2,
+          total: 4,
+          total_pages: 2,
+          has_next: false,
+        }),
+      )
+      .mockResolvedValueOnce(
+        pageResult([product("p0"), product("p1")], {
+          total: 4,
+          total_pages: 2,
+          has_next: true,
+        }),
+      );
+
+    const { result } = renderSearch({ productType: "BOAT", perPage: 2 });
+    await waitFor(() => expect(result.current.products).toHaveLength(2));
+
+    act(() => result.current.loadMore());
+
+    await waitFor(() =>
+      expect(result.current.products.map((p) => p.id)).toEqual(["p0", "p1"]),
+    );
+    expect(getPage).toHaveBeenCalledTimes(3);
+    expect(getPage).toHaveBeenLastCalledWith(
+      "BOAT",
+      expect.objectContaining({ page: 1 }),
+    );
+    expect(result.current.total).toBe(4);
+    expect(result.current.hasMore).toBe(true);
   });
 
   it("aplica a busca com debounce e recomeça da primeira página", async () => {

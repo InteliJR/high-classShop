@@ -163,6 +163,37 @@ describe("ProductSelectorModal", () => {
     expect(screen.queryByRole("button", { name: "Carregar mais" })).toBeNull();
   });
 
+  it("mantém o produto escolhido quando uma busca nova não o traz", async () => {
+    getPage
+      .mockResolvedValueOnce(
+        pageResult([boat("b1", "Magellano 60")], { total: 121, has_next: true }),
+      )
+      .mockResolvedValueOnce(pageResult([boat("b-old", "Flybridge 68", 2012)]));
+
+    renderModal();
+    fireEvent.click(await screen.findByText("Azimut Magellano 60"));
+
+    fireEvent.change(screen.getByLabelText("Buscar produtos"), {
+      target: { value: "2012" },
+    });
+
+    expect(await screen.findByText("Azimut Flybridge 68")).toBeTruthy();
+    // Na lista e no resumo da seleção, no rodapé.
+    expect(screen.getAllByText("Azimut Magellano 60")).toHaveLength(2);
+    // O contador fala só do resultado da busca, não do item fixado.
+    expect(screen.getByText("Mostrando 1 de 1 produto ativo")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar Seleção" }));
+
+    await waitFor(() =>
+      expect(assignProductToProcess).toHaveBeenCalledWith(
+        "proc-1",
+        "BOAT",
+        "b1",
+      ),
+    );
+  });
+
   it("mantém a lista na tela enquanto uma busca nova carrega", async () => {
     let resolveSearch!: (value: ReturnType<typeof pageResult>) => void;
     getPage

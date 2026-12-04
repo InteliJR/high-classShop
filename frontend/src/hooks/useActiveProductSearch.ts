@@ -44,6 +44,8 @@ export function useActiveProductSearch({
   const [error, setError] = useState<string | null>(null);
 
   const latestRequest = useRef(0);
+  // Total da última página aplicada, para notar mudança no catálogo ao paginar.
+  const totalRef = useRef(0);
   const active = Boolean(enabled && productType);
 
   useEffect(() => {
@@ -62,18 +64,30 @@ export function useActiveProductSearch({
       else setLoading(true);
       setError(null);
       try {
-        const { products: pageProducts, pagination } =
-          await getActiveProductsPage(productType, {
-            page: targetPage,
-            perPage,
-            search,
-            specialistId,
-          });
+        const query = { perPage, search, specialistId };
+        let replace = !append;
+        let result = await getActiveProductsPage(productType, {
+          ...query,
+          page: targetPage,
+        });
         if (requestId !== latestRequest.current) return;
+        if (append && result.pagination.total !== totalRef.current) {
+          // O catálogo mudou entre as páginas (produto criado ou desativado).
+          // Com paginação por deslocamento isso pula ou repete itens, então a
+          // lista recomeça da primeira página.
+          replace = true;
+          result = await getActiveProductsPage(productType, {
+            ...query,
+            page: 1,
+          });
+          if (requestId !== latestRequest.current) return;
+        }
+        const { products: pageProducts, pagination } = result;
+        totalRef.current = pagination.total;
         setProducts((current) => {
-          if (!append) return pageProducts;
-          // Ordem estável no backend, mas um produto criado entre duas páginas
-          // empurra os demais; sem isso o mesmo item apareceria duas vezes.
+          if (replace) return pageProducts;
+          // Total igual não garante a mesma lista (um produto criado e outro
+          // desativado entre as páginas); sem isso o item apareceria duas vezes.
           const seen = new Set(current.map((product) => product.id));
           return [
             ...current,
@@ -87,6 +101,7 @@ export function useActiveProductSearch({
         if (requestId !== latestRequest.current) return;
         console.error("Erro ao buscar produtos:", caught);
         if (!append) {
+          totalRef.current = 0;
           setProducts([]);
           setTotal(0);
           setHasMore(false);
@@ -109,6 +124,7 @@ export function useActiveProductSearch({
   useEffect(() => {
     if (!active) {
       latestRequest.current++;
+      totalRef.current = 0;
       setProducts([]);
       setPage(0);
       setTotal(0);

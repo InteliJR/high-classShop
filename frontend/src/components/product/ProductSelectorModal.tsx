@@ -93,9 +93,16 @@ export default function ProductSelectorModal({
     perPage: PRODUCTS_PER_PAGE,
     enabled: isOpen && Boolean(specialistId),
   });
-  const productItems = catalog.products.map((product) =>
+  const catalogItems = catalog.products.map((product) =>
     toProductItem(product, specialistSpeciality),
   );
+  // O produto escolhido fica fixo no topo mesmo quando uma busca nova não o
+  // traz, como nos outros seletores: confirmar nunca vincula um item invisível.
+  const productItems =
+    selectedProduct &&
+    !catalogItems.some((product) => product.id === selectedProduct.id)
+      ? [selectedProduct, ...catalogItems]
+      : catalogItems;
   // O spinner grande só aparece na primeira carga; numa busca nova a lista
   // anterior fica na tela (esmaecida) até a resposta chegar, sem piscar.
   const initialLoading = catalog.loading && productItems.length === 0;
@@ -279,10 +286,14 @@ export default function ProductSelectorModal({
               ) : (
                 <>
                   <p className="flex items-center gap-2 text-sm text-gray-500 mb-3">
-                    {formatShownActiveProducts(
-                      productItems.length,
-                      catalog.total,
-                    )}
+                    {catalogItems.length > 0
+                      ? formatShownActiveProducts(
+                          catalogItems.length,
+                          catalog.total,
+                        )
+                      : catalog.search
+                        ? "Nenhum produto encontrado com este termo"
+                        : "Você não possui produtos ativos cadastrados"}
                     {refreshing && (
                       <span
                         role="status"
@@ -363,6 +374,17 @@ export default function ProductSelectorModal({
                   {catalog.error && (
                     <p className="text-sm text-red-600 text-center mt-4">
                       {catalog.error}
+                      {/* Só o produto fixado na tela: sem isso não haveria como
+                          tentar a busca de novo. */}
+                      {catalogItems.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={catalog.retry}
+                          className="ml-2 font-medium underline"
+                        >
+                          Tentar novamente
+                        </button>
+                      )}
                     </p>
                   )}
                   {catalog.hasMore && (
