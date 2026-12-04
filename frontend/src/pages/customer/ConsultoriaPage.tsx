@@ -253,6 +253,7 @@ export default function ConsultoriaPage() {
         <ConsultancyRequestModal
           key={selectedSpecialist.id}
           specialistName={`${selectedSpecialist.name} ${selectedSpecialist.surname}`.trim()}
+          opensCalendar={Boolean(selectedSpecialist.calendly_scheduling_available)}
           onClose={() => setSelectedSpecialist(null)}
           onSubmit={(reason) => handleRequestMeeting(selectedSpecialist, reason)}
         />
