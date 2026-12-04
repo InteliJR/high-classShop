@@ -2,8 +2,9 @@ import { ConfigService } from '@nestjs/config';
 import { stripEnvQuotes } from '../shared/utils/frontend-url';
 
 /**
- * Remetente padrão dos e-mails transacionais. O domínio `mail.bmfbrokerage.com`
- * é o domínio verificado no AWS SES (região us-east-1 / N. Virginia).
+ * Remetente padrão dos e-mails transacionais. No AWS SES (us-east-1 / N. Virginia)
+ * a identidade verificada é o domínio `bmfbrokerage.com`, que cobre subdomínios
+ * como `mail.bmfbrokerage.com`.
  * Usado apenas quando `EMAIL_FROM` não está definido no ambiente.
  */
 export const DEFAULT_EMAIL_FROM = 'noreply@mail.bmfbrokerage.com';
