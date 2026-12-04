@@ -5,12 +5,16 @@ import Button from "../ui/button";
 
 interface ConsultancyRequestModalProps {
   specialistName: string;
+  // O envio abre o calendário do Calendly em seguida (#275): avisa antes que
+  // aquela tela é para escolher quando falar com o especialista.
+  opensCalendar?: boolean;
   onClose(): void;
   onSubmit(reason: string): Promise<void>;
 }
 
 export default function ConsultancyRequestModal({
   specialistName,
+  opensCalendar = false,
   onClose,
   onSubmit,
 }: ConsultancyRequestModalProps) {
@@ -102,6 +106,17 @@ export default function ConsultancyRequestModal({
               Obrigatório. {reason.length}/500 caracteres.
             </p>
           </div>
+          {opensCalendar && (
+            <div className="rounded-md border border-status-sched-line bg-status-sched-wash px-4 py-3 text-sm text-status-sched">
+              <p className="font-semibold">
+                Próximo passo: escolher a data e o horário
+              </p>
+              <p>
+                Na próxima tela, selecione quando você quer falar com seu
+                especialista.
+              </p>
+            </div>
+          )}
           {error && (
             <Alert id={errorId} variant="danger">
               {error}
@@ -117,7 +132,11 @@ export default function ConsultancyRequestModal({
               Cancelar
             </Button>
             <Button type="submit" disabled={busy} aria-busy={busy}>
-              {busy ? "Enviando..." : "Enviar solicitação"}
+              {busy
+                ? "Enviando..."
+                : opensCalendar
+                  ? "Escolher data e horário"
+                  : "Enviar solicitação"}
             </Button>
           </div>
         </form>
