@@ -7,7 +7,11 @@ import { validateEmail } from 'src/shared/email-validator';
 import { formatCurrency } from 'src/shared/utils/format.utils';
 import { getFrontendUrl } from 'src/shared/utils/frontend-url';
 import { resolveEmailFrom } from 'src/aws/email-sender.config';
-import { renderInviteEmailHtml } from 'src/aws/invite-email.layout';
+import {
+  EMAIL_FOOTER_TEXT,
+  escapeHtml,
+  renderInviteEmailHtml,
+} from 'src/aws/invite-email.layout';
 import {
   AppointmentConfirmedEmailDto,
   AppointmentCreatedEmailDto,
@@ -33,15 +37,6 @@ import {
 // (Railway/Docker) roda em UTC por padrão e, sem timeZone explícito, o horário
 // da reunião sairia com 3h a mais.
 const EMAIL_TIME_ZONE = 'America/Sao_Paulo';
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
 
 // ============================================================================
 // NOTIFICATION SERVICE
@@ -340,7 +335,7 @@ Seu cadastro na BMF Lux Brokerage foi concluído com sucesso.
 Acesse a plataforma:
 ${destinationUrl}
 
-BMF Lux Brokerage - Marketplace de Bens de Luxo
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely('WELCOME', data.email, subject, html, text);
@@ -432,7 +427,7 @@ Produto: ${data.productDetails}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para ver os detalhes da reunião.
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -493,6 +488,8 @@ Novo horário definitivo: ${next}
 Produto: ${data.productDetails}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para ver o processo.
+
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -568,7 +565,7 @@ Este link expira em ${data.expiresInMinutes} minutos.
 
 Se você não solicitou essa alteração, ignore este email.
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -654,7 +651,7 @@ ${data.message ? `Mensagem: ${data.message}` : ''}
 
 Acesse ${this.frontendUrl}/processes/${data.processId}/negotiation para responder.
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -769,7 +766,7 @@ ${
     : 'A comissão será processada conforme acordado no contrato.'
 }
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -872,7 +869,7 @@ Produto: ${data.productDetails}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para confirmar.
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -973,7 +970,7 @@ ${
     : 'Entre em contato conosco se tiver dúvidas ou quiser marcar uma nova reunião.'
 }
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1047,7 +1044,7 @@ A reunião do seu cliente ${data.clientName} com o especialista ${data.specialis
 Processo: ${data.processId}
 Acesse a reunião em: ${data.platformMeetingUrl}
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1121,7 +1118,7 @@ Processo: ${data.processId}
 Acesse a reunião em: ${data.platformMeetingUrl}
 ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1198,7 +1195,7 @@ Processo: ${data.processId}
 Acesse a reuniao em: ${data.platformMeetingUrl}
 ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1290,7 +1287,7 @@ Processo: ${data.processId}
 
 Acesse: ${this.frontendUrl}/processes/${data.processId}/meeting
 
-BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1372,7 +1369,7 @@ O próximo passo é a geração e assinatura do contrato. Em breve você receber
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1454,7 +1451,7 @@ Não desista! Muitas negociações bem-sucedidas passam por várias rodadas de p
 
 Acesse ${this.frontendUrl}/processes/${data.processId}/negotiation para continuar negociando.
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1558,7 +1555,7 @@ ${data.reason ? `Detalhes: ${data.reason}` : ''}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1673,7 +1670,7 @@ Em breve você receberá um email do DocuSign com o link para assinatura eletrô
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1773,7 +1770,7 @@ ${data.docusignLink}
 
 Você também receberá um email diretamente do DocuSign com o mesmo link.
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1941,7 +1938,7 @@ Contrato ID: ${data.contractId}
 
 ${config.action}
 
-© ${new Date().getFullYear()} BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(

@@ -1,14 +1,15 @@
 import { ProductCurrency } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { SesService } from 'src/aws/ses.service';
+import { EMAIL_FOOTER_TEXT } from 'src/aws/invite-email.layout';
 import { NotificationService } from './notification.service';
 
 describe('NotificationService proposal emails', () => {
   let service: NotificationService;
-  let sendEmailSafely: jest.Mock;
+  let sendEmailSafely: jest.SpyInstance;
 
   beforeEach(() => {
-    const sesService = { sesClient: {} } as SesService;
+    const sesService = { sesClient: {} } as unknown as SesService;
     const configService = {
       get: jest.fn((key: string, defaultValue: string) => {
         if (key === 'NOTIFICATIONS_ENABLED') return 'true';
@@ -131,6 +132,21 @@ describe('NotificationService proposal emails', () => {
     const serialized = JSON.stringify(sendEmailSafely.mock.calls[0]);
     expect(serialized).toContain('reunião');
     expect(serialized).not.toContain('iniciar a negociação');
+  });
+
+  it('fecha o texto simples com o mesmo rodapé dos convites', async () => {
+    await service.sendAppointmentConfirmedEmail({
+      clientEmail: 'client@example.com',
+      clientName: 'Client',
+      specialistName: 'Specialist',
+      appointmentDate: new Date('2099-09-20T15:00:00.000Z'),
+      productDetails: 'Porsche 911',
+      processId: 'process-1',
+    });
+
+    const textBody: string = sendEmailSafely.mock.calls[0][4];
+    expect(textBody.endsWith(EMAIL_FOOTER_TEXT)).toBe(true);
+    expect(textBody).not.toContain('©');
   });
 
   it('escapes user-controlled fields in confirmed appointment HTML', async () => {
