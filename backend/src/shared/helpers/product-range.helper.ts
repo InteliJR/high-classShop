@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+
 /**
  * Filtros de faixa das listagens de produtos (carros, lanchas e aeronaves).
  *
@@ -57,16 +59,27 @@ const PRODUCT_CURRENCIES = ['BRL', 'USD'] as const;
 /**
  * Moeda da listagem. Sem cotação na plataforma, uma faixa de preço só faz
  * sentido numa moeda: com `valor` filtrado, só entram produtos na moeda pedida
- * (BRL se nenhuma válida vier). Sem faixa, a moeda só filtra se for informada.
- * Chamar depois de `applyRangeFilters`.
+ * (BRL se a moeda não vier). Sem faixa, a moeda só filtra se for informada.
+ * Moeda informada e inválida é 400: cair em BRL devolveria preços na moeda
+ * errada sem aviso, o próprio bug da #272. Chamar depois de `applyRangeFilters`.
  */
 export function applyCurrencyFilter(
   where: Record<string, unknown>,
   currency: unknown,
 ): void {
-  const valid = PRODUCT_CURRENCIES.find((c) => c === currency);
-  if (valid) where.currency = valid;
-  else if (where.valor) where.currency = 'BRL';
+  // Repetida (`?currency=USD&currency=USD`) chega como array.
+  const values = (Array.isArray(currency) ? currency : [currency]).filter(
+    (value) => value !== undefined && value !== '',
+  );
+  if (values.length === 0) {
+    if (where.valor) where.currency = 'BRL';
+    return;
+  }
+  const valid = PRODUCT_CURRENCIES.find((c) => values.every((v) => v === c));
+  if (!valid) {
+    throw new BadRequestException('Moeda inválida: use BRL ou USD.');
+  }
+  where.currency = valid;
 }
 
 /** Aplica cada faixa válida em `where[campo]`. */

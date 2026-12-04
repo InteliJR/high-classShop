@@ -10,14 +10,27 @@ describe('product-range.helper — moeda', () => {
   it.each([
     ['faixa sem moeda vale em BRL', { valor: { lte: 1 } }, undefined, 'BRL'],
     ['faixa em USD', { valor: { gte: 1 } }, 'USD', 'USD'],
-    ['moeda inválida na faixa cai em BRL', { valor: { gte: 1 } }, 'EUR', 'BRL'],
+    ['moeda vazia na faixa vale em BRL', { valor: { gte: 1 } }, '', 'BRL'],
+    ['moeda repetida igual vale', { valor: { gte: 1 } }, ['USD', 'USD'], 'USD'],
     ['moeda sem faixa filtra', {}, 'USD', 'USD'],
     ['sem faixa nem moeda não filtra', {}, undefined, undefined],
-    ['moeda inválida sem faixa não filtra', {}, ['USD', 'BRL'], undefined],
   ])('%s', (_name, where: Record<string, unknown>, currency, expected) => {
     applyCurrencyFilter(where, currency);
     expect(where.currency).toBe(expected);
   });
+
+  it.each([
+    ['EUR com faixa', { valor: { gte: 1 } }, 'EUR'],
+    ['EUR sem faixa', {}, 'EUR'],
+    ['moedas diferentes repetidas', {}, ['USD', 'BRL']],
+  ])(
+    'moeda inválida é 400: %s',
+    (_name, where: Record<string, unknown>, currency) => {
+      expect(() => applyCurrencyFilter(where, currency)).toThrow(
+        'Moeda inválida: use BRL ou USD.',
+      );
+    },
+  );
 });
 
 describe('product-range.helper', () => {
