@@ -79,7 +79,7 @@ export class NotificationService {
     this.sesClient = (this.sesService as any).sesClient;
     this.fromEmail = this.configService.get(
       'EMAIL_FROM',
-      'noreply@bmfluxbrokerage.com',
+      'noreply@bmfbrokerage.com',
     );
     this.frontendUrl = this.configService.get(
       'FRONTEND_URL',
