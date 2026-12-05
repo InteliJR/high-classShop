@@ -24,13 +24,21 @@ export const useWhitelabel = create<WhitelabelState>((set) => ({
   },
 }));
 
-const savedSlug = sessionStorage.getItem(SLUG_KEY);
+// O cadastro usa o slug salvo mesmo se a marca ainda não carregou ou a busca
+// falhou: o backend resolve o escritório pelo slug.
+export const getWhitelabelSlug = () => sessionStorage.getItem(SLUG_KEY);
+
+const savedSlug = getWhitelabelSlug();
 if (savedSlug) {
   getCompanyBySlug(savedSlug)
     .then((company) => {
       if (!useWhitelabel.getState().company) useWhitelabel.setState({ company });
     })
-    .catch(() => sessionStorage.removeItem(SLUG_KEY));
+    .catch((err) => {
+      // Só esquece o escritório se ele não existe mais. Uma falha de rede não
+      // pode fazer o cadastro sair sem escritório.
+      if (err?.response?.status === 404) sessionStorage.removeItem(SLUG_KEY);
+    });
 }
 
 // Quem entra ou sai de uma conta deixa de ser visitante do escritório: a marca

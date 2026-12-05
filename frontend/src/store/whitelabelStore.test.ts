@@ -43,6 +43,22 @@ describe("useWhitelabel", () => {
     expect(getCompanyBySlug).toHaveBeenCalledWith("escritorio-x");
   });
 
+  it("mantém o slug se a busca falhar por rede, para o cadastro ainda vincular o escritório", async () => {
+    sessionStorage.setItem("whitelabel-slug", "escritorio-x");
+    getCompanyBySlug.mockRejectedValue(new Error("Network Error"));
+    await loadStores();
+    await vi.waitFor(() => expect(getCompanyBySlug).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sessionStorage.getItem("whitelabel-slug")).toBe("escritorio-x");
+  });
+
+  it("esquece o slug quando o escritório não existe mais (404)", async () => {
+    sessionStorage.setItem("whitelabel-slug", "escritorio-x");
+    getCompanyBySlug.mockRejectedValue({ response: { status: 404 } });
+    await loadStores();
+    await vi.waitFor(() => expect(sessionStorage.getItem("whitelabel-slug")).toBeNull());
+  });
+
   it("solta a marca quando alguém entra ou sai de uma conta", async () => {
     const { useWhitelabel, useAuth } = await loadStores();
     useWhitelabel.getState().setCompany(company);
