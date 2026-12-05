@@ -219,6 +219,9 @@ describe('NotificationService proposal emails', () => {
     expect(htmlBody).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(htmlBody).not.toContain('<img src=x');
     expect(htmlBody).not.toContain('<script>alert(1)</script>');
+    // Mesmo cabeçalho e rodapé da marca dos outros e-mails (#277).
+    expect(htmlBody).toContain('BMF Lux Brokerage</h1>');
+    expect(htmlBody).toContain('Marketplace de Bens de Luxo');
   });
 
   it('escapes user-controlled fields in process status HTML', async () => {
