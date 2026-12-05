@@ -54,7 +54,7 @@ export default function ResetPasswordPage() {
       setErrorMessage(
         error?.response?.data?.message ||
           error?.friendlyMessage ||
-          "Nao foi possivel redefinir a senha. Verifique o link ou tente novamente.",
+          "Não foi possível redefinir a senha. Verifique o link ou tente novamente.",
       );
     } finally {
       setIsSubmitting(false);

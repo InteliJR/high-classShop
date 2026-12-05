@@ -219,6 +219,9 @@ describe('NotificationService proposal emails', () => {
     expect(htmlBody).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(htmlBody).not.toContain('<img src=x');
     expect(htmlBody).not.toContain('<script>alert(1)</script>');
+    // Mesmo cabeçalho e rodapé da marca dos outros e-mails (#277).
+    expect(htmlBody).toContain('BMF Lux Brokerage</h1>');
+    expect(htmlBody).toContain('Marketplace de Bens de Luxo');
   });
 
   it('escapes user-controlled fields in process status HTML', async () => {
@@ -362,6 +365,27 @@ describe('NotificationService remetente, links e conteúdo (#277)', () => {
     expect(spy.mock.calls[0][3]).toContain(
       'https://app.example.com/office/dashboard',
     );
+  });
+
+  it('texto simples da reunião adiantada vai acentuado', async () => {
+    const { service } = build();
+    const spy = jest
+      .spyOn(service as any, 'sendEmailSafely')
+      .mockResolvedValue(undefined);
+
+    await service.sendMeetingAdvancedEmail({
+      clientEmail: 'x@example.com',
+      clientName: 'C',
+      specialistName: 'S',
+      processId: 'p-1',
+      platformMeetingUrl: 'https://app.example.com/processes/p-1/meeting',
+    });
+
+    const plainText = spy.mock.calls[0][4] as string;
+    expect(plainText).toContain('Reunião Adiantada');
+    expect(plainText).toContain('adiantou sua reunião');
+    expect(plainText).toContain('começará em breve');
+    expect(plainText).not.toMatch(/reuniao|comecara/i);
   });
 
   it('nenhum e-mail cita a Inteli nem aponta para localhost', async () => {

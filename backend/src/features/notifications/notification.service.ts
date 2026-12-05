@@ -466,14 +466,33 @@ ${EMAIL_FOOTER_TEXT}
       <!DOCTYPE html>
       <html>
       <head><meta charset="UTF-8"></head>
-      <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h2>Horário alterado definitivamente</h2>
-        <p>Olá <strong>${clientName}</strong>,</p>
-        <p>O especialista <strong>${specialistName}</strong> alterou o horário da sua reunião.</p>
-        <p><strong>Horário anterior:</strong> ${previous}</p>
-        <p><strong>Novo horário definitivo:</strong> ${next}</p>
-        <p><strong>Produto:</strong> ${productDetails}</p>
-        <p><a href="${this.frontendUrl}/processes/${processId}">Ver processo</a></p>
+      <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #f5f5f5;">
+        <div style="background-color: #1e293b; color: #fff; padding: 30px; text-align: center;">
+          <h1 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: 0.5px;">BMF Lux Brokerage</h1>
+        </div>
+        <div style="padding: 40px 30px; background-color: #ffffff;">
+          <h2 style="color: #1e293b; margin-top: 0;">Horário alterado definitivamente</h2>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${clientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">
+            O especialista <strong>${specialistName}</strong> alterou o horário da sua reunião.
+          </p>
+          <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
+            <p style="margin: 8px 0; color: #334155;"><strong>Horário anterior:</strong> ${previous}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Novo horário definitivo:</strong> ${next}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Produto:</strong> ${productDetails}</p>
+          </div>
+          <div style="text-align: center; margin: 30px 0;">
+            <a href="${this.frontendUrl}/processes/${processId}"
+               style="display: inline-block; background-color: #1e293b; color: #fff;
+                      padding: 14px 32px; text-decoration: none; border-radius: 6px;
+                      font-weight: 600; font-size: 16px;">
+              Ver Processo
+            </a>
+          </div>
+        </div>
+        <div style="background-color: #f8fafc; padding: 20px; text-align: center; font-size: 13px; color: #64748b; border-top: 1px solid #e2e8f0;">
+          <p style="margin: 0;">BMF Lux Brokerage &mdash; Marketplace de Bens de Luxo</p>
+        </div>
       </body>
       </html>
     `;
@@ -1185,14 +1204,14 @@ ${EMAIL_FOOTER_TEXT}
     `;
 
     const text = `
-BMF Lux Brokerage - Reuniao Adiantada
+BMF Lux Brokerage - Reunião Adiantada
 
 Prezado(a) ${data.clientName},
 
-O especialista ${data.specialistName} adiantou sua reuniao. Sua reuniao foi adiantada e comecara em breve.
+O especialista ${data.specialistName} adiantou sua reunião. Sua reunião foi adiantada e começará em breve.
 
 Processo: ${data.processId}
-Acesse a reuniao em: ${data.platformMeetingUrl}
+Acesse a reunião em: ${data.platformMeetingUrl}
 ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
 ${EMAIL_FOOTER_TEXT}
