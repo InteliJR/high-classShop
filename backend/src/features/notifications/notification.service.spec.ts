@@ -364,6 +364,27 @@ describe('NotificationService remetente, links e conteúdo (#277)', () => {
     );
   });
 
+  it('texto simples da reunião adiantada vai acentuado', async () => {
+    const { service } = build();
+    const spy = jest
+      .spyOn(service as any, 'sendEmailSafely')
+      .mockResolvedValue(undefined);
+
+    await service.sendMeetingAdvancedEmail({
+      clientEmail: 'x@example.com',
+      clientName: 'C',
+      specialistName: 'S',
+      processId: 'p-1',
+      platformMeetingUrl: 'https://app.example.com/processes/p-1/meeting',
+    });
+
+    const plainText = spy.mock.calls[0][4] as string;
+    expect(plainText).toContain('Reunião Adiantada');
+    expect(plainText).toContain('adiantou sua reunião');
+    expect(plainText).toContain('começará em breve');
+    expect(plainText).not.toMatch(/reuniao|comecara/i);
+  });
+
   it('nenhum e-mail cita a Inteli nem aponta para localhost', async () => {
     process.env.FRONTEND_URL = 'https://app.example.com';
     const { service } = build();
