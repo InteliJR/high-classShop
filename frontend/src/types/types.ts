@@ -29,6 +29,7 @@ export interface FiltersCarMeta {
     ano_max?: number;
     preco_min?: number;
     preco_max?: number;
+    currency?: ProductCurrency;
     estado?: estadoValues;
     tipo_categoria?:tipoCategoriaCarValues;
     cor?: string;
@@ -48,6 +49,7 @@ export interface FiltersBoatsMeta {
   ano_max?: number;
   preco_min?: number;
   preco_max?: number;
+  currency?: ProductCurrency;
   estado?: estadoValues;
   tipo_embarcacao?: tipoEmbarcacaoBoatsValues;
   tamanho?: tamanhoBoatsValues;
@@ -67,6 +69,7 @@ export interface FiltersAircraftsMeta {
   ano_max?: number;
   preco_min?: number;
   preco_max?: number;
+  currency?: ProductCurrency;
   estado?: estadoValues;
   tipo_embarcacao?: tipoEmbarcacaoBoatsValues;
   categoria?: string;

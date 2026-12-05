@@ -136,6 +136,7 @@ describe('BoatsService — getAllBoats (busca e ordenação)', () => {
         ano_max: '2022',
         preco_min: '1000000',
         preco_max: '5000000',
+        currency: 'USD',
       } as any,
     });
 
@@ -143,6 +144,7 @@ describe('BoatsService — getAllBoats (busca e ordenação)', () => {
       is_active: true,
       ano: { gte: 2018, lte: 2022 },
       valor: { gte: 1000000, lte: 5000000 },
+      currency: 'USD', // faixa só na moeda pedida (#272)
     });
   });
 

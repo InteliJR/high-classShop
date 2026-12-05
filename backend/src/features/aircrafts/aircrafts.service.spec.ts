@@ -143,6 +143,7 @@ describe('AircraftsService — getAllAircrafts (busca e ordenação)', () => {
       is_active: true,
       ano: { gte: 2015, lte: 2020 },
       valor: { gte: 2000000 },
+      currency: 'BRL',
       assentos: { gte: 6, lte: 12 },
     });
   });

@@ -200,6 +200,7 @@ describe('CarsService — getAllCars (busca e ordenação)', () => {
       is_active: true,
       ano: { gte: 2019 },
       valor: { lte: 900000 },
+      currency: 'BRL', // faixa sem moeda vale em BRL (#272)
       km: { lte: 30000 },
     });
   });

@@ -25,7 +25,10 @@ import {
   ProductImageInput,
 } from '../products/product-image-preparation';
 import { buildProductSearchConditions } from 'src/shared/helpers/product-search.helper';
-import { applyRangeFilters } from 'src/shared/helpers/product-range.helper';
+import {
+  applyCurrencyFilter,
+  applyRangeFilters,
+} from 'src/shared/helpers/product-range.helper';
 
 @Injectable()
 export class CarsService {
@@ -149,6 +152,7 @@ export class CarsService {
       },
       km: { min: undefined, max: appliedFilters?.km_max, integer: true },
     });
+    applyCurrencyFilter(where, appliedFilters?.currency);
 
     // Filtro por especialista (usado na tela "Meus Produtos")
     if (appliedFilters?.specialist_id) {

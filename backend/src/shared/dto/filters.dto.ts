@@ -24,6 +24,8 @@ export class FiltersCarMeta {
   ano_max?: number;
   preco_min?: number;
   preco_max?: number;
+  // Moeda da faixa de preço (sem cotação, a faixa vale numa moeda só)
+  currency?: string;
   estado?: estadoValues;
   tipo_categoria?: tipoCategoriaCarValues;
   cor?: string;
@@ -63,6 +65,8 @@ export class FiltersBoatMeta {
   ano_max?: number;
   preco_min?: number;
   preco_max?: number;
+  // Moeda da faixa de preço (sem cotação, a faixa vale numa moeda só)
+  currency?: string;
   estado?: estadoValues;
   tipo_embarcacao?: tipoEmbarcacaoBoatValues;
   tamanho?: tamanhoBoatValues;
@@ -96,6 +100,8 @@ export class FiltersAircraftMeta {
   ano_max?: number;
   preco_min?: number;
   preco_max?: number;
+  // Moeda da faixa de preço (sem cotação, a faixa vale numa moeda só)
+  currency?: string;
   estado?: estadoValues;
   categoria?: string;
   tipo_aeronave?: tipoAeronaveValues;
