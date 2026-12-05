@@ -1185,14 +1185,14 @@ ${EMAIL_FOOTER_TEXT}
     `;
 
     const text = `
-BMF Lux Brokerage - Reuniao Adiantada
+BMF Lux Brokerage - Reunião Adiantada
 
 Prezado(a) ${data.clientName},
 
-O especialista ${data.specialistName} adiantou sua reuniao. Sua reuniao foi adiantada e comecara em breve.
+O especialista ${data.specialistName} adiantou sua reunião. Sua reunião foi adiantada e começará em breve.
 
 Processo: ${data.processId}
-Acesse a reuniao em: ${data.platformMeetingUrl}
+Acesse a reunião em: ${data.platformMeetingUrl}
 ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
 ${EMAIL_FOOTER_TEXT}
