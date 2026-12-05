@@ -1,7 +1,7 @@
 import PlatformLogo from "../../assets/logo_brokerage.png";
 import { useAuth } from "../../store/authStateManager";
 import { useWhitelabel } from "../../store/whitelabelStore";
-import { getUserCompany, resolveCompanyLogo, PLATFORM_NAME } from "../../utils/branding";
+import { getActiveCompany, resolveCompanyLogo, PLATFORM_NAME } from "../../utils/branding";
 import { cn } from "../../lib/utils";
 
 // Painel lateral das telas de autenticação: logo da plataforma ou, em
@@ -9,7 +9,7 @@ import { cn } from "../../lib/utils";
 export default function AuthBrandPanel({ className }: { className?: string }) {
   const user = useAuth((s) => s.user);
   const whitelabelCompany = useWhitelabel((s) => s.company);
-  const company = getUserCompany(user) ?? whitelabelCompany;
+  const company = getActiveCompany(user, whitelabelCompany);
   const logo = resolveCompanyLogo(company) ?? PlatformLogo;
 
   return (

@@ -9,7 +9,7 @@ import { useContext, useEffect, useState } from "react";
 import type { RegisterValues } from "../../types/types";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import Button from "../../components/ui/button";
-import { useWhitelabel } from "../../store/whitelabelStore";
+import { getWhitelabelSlug, useWhitelabel } from "../../store/whitelabelStore";
 import { applyCpfMask, applyRgMask, applyPhoneMask } from "../../utils/mask";
 import { Loader2 } from "lucide-react";
 
@@ -121,8 +121,10 @@ export default function RegisterPage() {
         registerData.consultant_id = consultantId;
       }
 
-      if (whitelabelCompany?.slug) {
-        registerData.company_slug = whitelabelCompany.slug;
+      // Convite (?ref=) já define o vínculo: o escritório visitado antes não vale.
+      const companySlug = whitelabelCompany?.slug ?? getWhitelabelSlug();
+      if (registrationMode === 'public' && companySlug) {
+        registerData.company_slug = companySlug;
       }
 
       await auth.register(registerData);

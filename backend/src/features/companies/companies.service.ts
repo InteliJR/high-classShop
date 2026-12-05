@@ -187,6 +187,9 @@ export class CompaniesService {
       name: company.name,
       slug: company.slug,
       logoUrl,
+      // Logo legado (base64/URL, anterior ao S3): sem ele a /i/:slug ficava
+      // sem logo, porque logoUrl só existe para chaves do S3.
+      logo: this.isS3Key(company.logo) ? null : company.logo,
       backgroundImageUrl,
       color_identity: company.color_identity,
     };
