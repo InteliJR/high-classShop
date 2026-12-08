@@ -433,7 +433,16 @@ export class AuthService {
       return;
     }
 
-    const token = await this.generatePasswordResetToken(user.id);
+    // Anti-abuso: no máximo 1 e-mail de recuperação por minuto por conta.
+    // A resposta do endpoint é a mesma, então isso não revela se o e-mail existe.
+    if (!this.acquirePasswordResetSlot(user.id)) {
+      return;
+    }
+
+    const token = await this.generatePasswordResetToken(
+      user.id,
+      user.password_hash,
+    );
 
     this.queuePasswordResetEmail({
       email: user.email,
@@ -457,6 +466,12 @@ export class AuthService {
       throw new NotFoundException('Usuário não encontrado');
     }
 
+    // Uso único: o token carrega uma impressão do hash da senha vigente.
+    // Depois que a senha muda (inclusive por este próprio link), ele deixa de valer.
+    if (payload.pwd !== this.passwordFingerprint(user.password_hash)) {
+      throw new UnauthorizedException('Link já utilizado ou expirado');
+    }
+
     const passwordHash = await bcrypt.hash(dto.new_password, 10);
     await this.prismaService.user.update({
       where: { id: user.id },
@@ -470,9 +485,40 @@ export class AuthService {
     return { message: 'Senha redefinida com sucesso' };
   }
 
-  private async generatePasswordResetToken(userId: string): Promise<string> {
+  private readonly passwordResetRequests = new Map<string, number>();
+  private static readonly PASSWORD_RESET_COOLDOWN_MS = 60 * 1000;
+
+  /** Cooldown em memória por usuário (por instância). */
+  private acquirePasswordResetSlot(userId: string): boolean {
+    const now = Date.now();
+    for (const [id, at] of this.passwordResetRequests) {
+      if (now - at >= AuthService.PASSWORD_RESET_COOLDOWN_MS) {
+        this.passwordResetRequests.delete(id);
+      }
+    }
+    if (this.passwordResetRequests.has(userId)) return false;
+    this.passwordResetRequests.set(userId, now);
+    return true;
+  }
+
+  private passwordFingerprint(passwordHash: string | null | undefined): string {
+    return crypto
+      .createHash('sha256')
+      .update(passwordHash ?? '')
+      .digest('hex')
+      .slice(0, 16);
+  }
+
+  private async generatePasswordResetToken(
+    userId: string,
+    passwordHash: string | null | undefined,
+  ): Promise<string> {
     return this.jwtService.signAsync(
-      { sub: userId, purpose: 'reset' },
+      {
+        sub: userId,
+        purpose: 'reset',
+        pwd: this.passwordFingerprint(passwordHash),
+      },
       {
         secret: this.getPasswordResetSecret(),
         expiresIn: '15m',
