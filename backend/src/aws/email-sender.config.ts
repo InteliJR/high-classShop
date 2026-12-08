@@ -3,11 +3,12 @@ import { stripEnvQuotes } from '../shared/utils/frontend-url';
 
 /**
  * Remetente padrão dos e-mails transacionais. No AWS SES (us-east-1 / N. Virginia)
- * a identidade verificada é o domínio `bmfbrokerage.com`, que cobre subdomínios
- * como `mail.bmfbrokerage.com`.
+ * a identidade verificada é o domínio `bmfbrokerage.com`. Não use
+ * `mail.bmfbrokerage.com` como remetente: ele é o MAIL FROM do SES (recebe os
+ * bounces), e a AWS recomenda não enviar a partir dele.
  * Usado apenas quando `EMAIL_FROM` não está definido no ambiente.
  */
-export const DEFAULT_EMAIL_FROM = 'noreply@mail.bmfbrokerage.com';
+export const DEFAULT_EMAIL_FROM = 'noreply@bmfbrokerage.com';
 
 /** Região onde o domínio de envio está verificado no SES. */
 export const DEFAULT_SES_REGION = 'us-east-1';
