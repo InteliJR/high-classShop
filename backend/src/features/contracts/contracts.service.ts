@@ -33,11 +33,17 @@ import {
   formatDocument,
   formatCep,
   formatRg,
-  formatBRL,
+  formatCurrency,
   numberToWords,
   stripFormatting,
 } from 'src/shared/utils/format.utils';
-import { Prisma, ProcessStatus, ProductType, UserRole } from '@prisma/client';
+import {
+  Prisma,
+  ProcessStatus,
+  ProductCurrency,
+  ProductType,
+  UserRole,
+} from '@prisma/client';
 import { NotificationService } from 'src/features/notifications/notification.service';
 import { PlatformCompanyService } from 'src/features/platform-company/platform-company.service';
 import { computeNestedCommissionSplit } from './commission-split';
@@ -75,6 +81,8 @@ type ResolvedContractCommission = {
   platformValue: number;
   officeValue: number;
   specialistValue: number;
+  // Moeda do negócio (snapshot da negociação); valores sem conversão.
+  currency: ProductCurrency;
 };
 
 export interface ContractDocumentFields {
@@ -149,7 +157,7 @@ export class ContractsService {
     processId: string;
     templateId: string;
     contract: Record<string, unknown>;
-    commission: Record<string, number>;
+    commission: ResolvedContractCommission;
     formFields: Record<string, string>;
   }): string {
     const normalize = (value: unknown): unknown => {
@@ -275,7 +283,11 @@ export class ContractsService {
     templateId: string,
   ): { formFields: Record<string, string>; requestFingerprint: string } {
     const generateDto = this.buildPreviewGenerateDto(dto, commission);
-    const formFields = this.buildFormFields(generateDto, productType);
+    const formFields = this.buildFormFields(
+      generateDto,
+      productType,
+      commission.currency,
+    );
     return {
       formFields,
       requestFingerprint: this.contractIntentionFingerprint({
@@ -1061,14 +1073,7 @@ export class ContractsService {
     processId: string,
     totalCommissionRate: number,
     client: PrismaService | Prisma.TransactionClient = this.prismaService,
-  ): Promise<{
-    platformRate: number;
-    officeRate: number;
-    specialistRate: number;
-    platformValue: number;
-    officeValue: number;
-    specialistValue: number;
-  }> {
+  ): Promise<ResolvedContractCommission> {
     const process = await client.process.findUnique({
       where: { id: processId },
       include: {
@@ -1085,7 +1090,8 @@ export class ContractsService {
       throw new ProcessNotFoundException(processId);
     }
 
-    const { productValue: snapshotValue } = requireNegotiationSnapshot(process);
+    const { productValue: snapshotValue, currency } =
+      requireNegotiationSnapshot(process);
 
     const platformCompany = await this.platformCompanyService.findOne(client);
     // specialistRate e officeRate são fatias independentes do BOLO. A
@@ -1146,6 +1152,7 @@ export class ContractsService {
       platformValue: split.platformValue,
       officeValue: split.officeValue,
       specialistValue: split.specialistValue,
+      currency,
     };
   }
 
@@ -1369,6 +1376,7 @@ export class ContractsService {
       const formFields = this.buildFormFields(
         dtoWithCommission,
         processRecord.product_type,
+        commission.currency,
       );
 
       this.logger.debug(
@@ -1473,15 +1481,24 @@ export class ContractsService {
           vehicle_serial_number: dto.vehicle_serial_number ?? '',
           vehicle_technical_information: dto.vehicle_technical_info,
           vehicle_price: dto.vehicle_price,
-          vehicle_price_written: numberToWords(dto.vehicle_price),
+          vehicle_price_written: numberToWords(
+            dto.vehicle_price,
+            commission.currency,
+          ),
 
           // Pagamento ao vendedor
           payment_seller_value: dto.payment_seller_value,
-          payment_seller_value_written: numberToWords(dto.payment_seller_value),
+          payment_seller_value_written: numberToWords(
+            dto.payment_seller_value,
+            commission.currency,
+          ),
 
           // Dados da Plataforma (Split 1) — taxa travada, calculada no backend
           platform_value: commission.platformValue,
-          platform_value_written: numberToWords(commission.platformValue),
+          platform_value_written: numberToWords(
+            commission.platformValue,
+            commission.currency,
+          ),
           platform_percentage: commission.platformRate,
           platform_name: dto.platform_name,
           platform_cnpj: cleanDocs.platform_cnpj,
@@ -1491,7 +1508,10 @@ export class ContractsService {
 
           // Dados do Escritório (Split 2) — taxa travada, calculada no backend
           office_value: commission.officeValue,
-          office_value_written: numberToWords(commission.officeValue),
+          office_value_written: numberToWords(
+            commission.officeValue,
+            commission.currency,
+          ),
           office_name: dto.office_name,
           office_cnpj: cleanDocs.office_cnpj,
           office_bank: dto.office_bank || null,
@@ -1503,6 +1523,7 @@ export class ContractsService {
           specialist_commission_rate: commission.specialistRate,
           specialist_commission_value_written: numberToWords(
             commission.specialistValue,
+            commission.currency,
           ),
           specialist_name: dto.specialist_name,
           specialist_document: cleanDocs.specialist_document,
@@ -1672,6 +1693,7 @@ export class ContractsService {
   private buildFormFields(
     dto: GenerateContractDto,
     productType: ProductType | null,
+    currency: ProductCurrency = ProductCurrency.BRL,
   ): Record<string, string> {
     const fields: Record<string, string> = {
       // Vendedor
@@ -1698,18 +1720,21 @@ export class ContractsService {
       vehicle_serial_number: dto.vehicle_serial_number ?? '',
       // ATENÇÃO: typo no template - "techinical" com 'i' antes de 'n'
       vehicle_techinical_information: dto.vehicle_technical_info || '',
-      vehicle_price: formatBRL(dto.vehicle_price),
-      vehicle_price_written: numberToWords(dto.vehicle_price),
+      vehicle_price: formatCurrency(dto.vehicle_price, currency),
+      vehicle_price_written: numberToWords(dto.vehicle_price, currency),
 
       // Pagamento ao vendedor
-      payment_seller_value: formatBRL(dto.payment_seller_value),
-      payment_seller_value_written: numberToWords(dto.payment_seller_value),
+      payment_seller_value: formatCurrency(dto.payment_seller_value, currency),
+      payment_seller_value_written: numberToWords(
+        dto.payment_seller_value,
+        currency,
+      ),
 
       // === Campos do template ANTIGO (compatibilidade) — comissão zerada no contrato ===
       // ponytail: comissão zerada só no payload DocuSign; DB/cálculo intactos (resolveCommissionFromTotal segue igual)
-      commission_value: formatBRL(0),
+      commission_value: formatCurrency(0, currency),
       // ATENÇÃO: typo no template antigo - "commision" com apenas 1 'm'
-      commision_value_written: numberToWords(0),
+      commision_value_written: numberToWords(0, currency),
       commission_name: dto.platform_name || '',
       // ATENÇÃO: typo no template antigo - "commision_cpf" com apenas 1 'm'
       commision_cpf: formatCnpj(dto.platform_cnpj || ''),
@@ -1721,8 +1746,8 @@ export class ContractsService {
       // Dados da Plataforma (Split 1)
       // ponytail: dados da plataforma são opcionais — nem todo ambiente tem
       // banco/agência/conta cadastrados; sem eles vai vazio, nunca bloqueia o envio
-      platform_value: formatBRL(0),
-      platform_value_written: numberToWords(0),
+      platform_value: formatCurrency(0, currency),
+      platform_value_written: numberToWords(0, currency),
       platform_percentage: '0',
       platform_name: dto.platform_name || '',
       platform_cnpj: formatCnpj(dto.platform_cnpj || ''),
@@ -1731,8 +1756,8 @@ export class ContractsService {
       platform_checking_account: dto.platform_checking_account || '',
 
       // Dados do Escritório (Split 2)
-      commission_office_value: formatBRL(0),
-      commission_office_written: numberToWords(0),
+      commission_office_value: formatCurrency(0, currency),
+      commission_office_written: numberToWords(0, currency),
       office_name: dto.office_name || '',
       office_cnpj: formatCnpj(dto.office_cnpj || ''),
       office_bank: dto.office_bank || '',
@@ -1740,8 +1765,8 @@ export class ContractsService {
       office_checking_account: dto.office_checking_account || '',
 
       // Dados do Especialista (Split 3)
-      specialist_value: formatBRL(0),
-      specialist_value_written: numberToWords(0),
+      specialist_value: formatCurrency(0, currency),
+      specialist_value_written: numberToWords(0, currency),
       specialist_bank: dto.specialist_bank || '',
       specialist_agency: dto.specialist_agency || '',
       specialist_checking_account: dto.specialist_checking_account || '',
@@ -2345,15 +2370,24 @@ export class ContractsService {
           vehicle_serial_number: dto.vehicle_serial_number ?? '',
           vehicle_technical_information: dto.vehicle_technical_info,
           vehicle_price: dto.vehicle_price,
-          vehicle_price_written: numberToWords(dto.vehicle_price),
+          vehicle_price_written: numberToWords(
+            dto.vehicle_price,
+            commission.currency,
+          ),
 
           // Pagamento ao vendedor
           payment_seller_value: dto.payment_seller_value,
-          payment_seller_value_written: numberToWords(dto.payment_seller_value),
+          payment_seller_value_written: numberToWords(
+            dto.payment_seller_value,
+            commission.currency,
+          ),
 
           // Dados da Plataforma (Split 1) — taxa travada, calculada no backend
           platform_value: commission.platformValue,
-          platform_value_written: numberToWords(commission.platformValue),
+          platform_value_written: numberToWords(
+            commission.platformValue,
+            commission.currency,
+          ),
           platform_percentage: commission.platformRate,
           platform_name: dto.platform_name,
           platform_cnpj: cleanDocs.platform_cnpj,
@@ -2363,7 +2397,10 @@ export class ContractsService {
 
           // Dados do Escritório (Split 2) — taxa travada, calculada no backend
           office_value: commission.officeValue,
-          office_value_written: numberToWords(commission.officeValue),
+          office_value_written: numberToWords(
+            commission.officeValue,
+            commission.currency,
+          ),
           office_name: dto.office_name,
           office_cnpj: cleanDocs.office_cnpj,
           office_bank: dto.office_bank || null,
@@ -2375,6 +2412,7 @@ export class ContractsService {
           specialist_commission_rate: commission.specialistRate,
           specialist_commission_value_written: numberToWords(
             commission.specialistValue,
+            commission.currency,
           ),
           specialist_name: dto.specialist_name,
           specialist_document: cleanDocs.specialist_document,

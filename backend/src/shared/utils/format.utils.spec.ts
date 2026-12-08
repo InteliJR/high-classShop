@@ -1,5 +1,10 @@
 import { ProductCurrency } from '@prisma/client';
-import { formatBRL, formatCurrency, formatRg } from './format.utils';
+import {
+  formatBRL,
+  formatCurrency,
+  formatRg,
+  numberToWords,
+} from './format.utils';
 
 describe('formatRg', () => {
   it('formata RG de 7, 8 ou 9 dígitos', () => {
@@ -29,5 +34,28 @@ describe('formatCurrency', () => {
 
   it('keeps formatBRL as a compatible BRL wrapper', () => {
     expect(formatBRL(120000)).toBe(formatCurrency(120000, ProductCurrency.BRL));
+  });
+});
+
+describe('numberToWords', () => {
+  it('escreve em reais por padrão', () => {
+    expect(numberToWords(1500)).toBe('um mil e quinhentos reais');
+    expect(numberToWords(0)).toBe('zero reais');
+  });
+
+  it('escreve em dólares quando a venda é em USD', () => {
+    expect(numberToWords(1, ProductCurrency.USD)).toBe('um dólar');
+    expect(numberToWords(250000.5, ProductCurrency.USD)).toBe(
+      'duzentos e cinquenta mil dólares e cinquenta centavos',
+    );
+    expect(numberToWords(0, ProductCurrency.USD)).toBe('zero dólares');
+  });
+
+  it('usa "de" em valor redondo de milhão ou bilhão', () => {
+    expect(numberToWords(1000000)).toBe('um milhão de reais');
+    expect(numberToWords(2000000, ProductCurrency.USD)).toBe(
+      'dois milhões de dólares',
+    );
+    expect(numberToWords(1500000)).toBe('um milhão, quinhentos mil reais');
   });
 });
