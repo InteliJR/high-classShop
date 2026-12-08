@@ -1,4 +1,5 @@
 import api from "./api";
+import type { ProductCurrency } from "../lib/currency";
 
 export type SaleCommission = {
   processId: string;
@@ -7,6 +8,8 @@ export type SaleCommission = {
   clientName: string;
   specialistName: string;
   saleValue: number;
+  /** Moeda do negócio; os valores vêm sem conversão. */
+  currency: ProductCurrency;
   totalCommission: number;
   totalCommissionRate: number; // % da venda
   specialistValue: number;

@@ -44,6 +44,25 @@ describe('DocuSignWebhookService monotonic convergence', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  // Antes caíam no ERROR do mapper e recusavam o contrato no meio da assinatura.
+  it.each([
+    'recipient-sent',
+    'recipient-completed',
+    'envelope-resent',
+    'envelope-corrected',
+  ])('ignora o evento %s sem mexer no contrato', async (event) => {
+    const prisma = {
+      contract: { findFirst: jest.fn() },
+      $transaction: jest.fn(),
+    } as any;
+    const service = new DocuSignWebhookService(prisma, {} as any);
+
+    await service.handleEnvelopeStatusChanged({ ...completedPayload, event });
+
+    expect(prisma.contract.findFirst).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('claims a concurrent terminal webhook once and writes explicit history status', async () => {
     let providerStatus = ProviderStatus.SENT;
     const historyCreate = jest.fn().mockResolvedValue({});
