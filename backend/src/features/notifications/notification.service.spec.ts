@@ -270,21 +270,19 @@ describe('NotificationService remetente, links e conteúdo (#277)', () => {
     else process.env.FRONTEND_URL = originalFrontendUrl;
   });
 
-  it('envia com noreply@mail.bmfbrokerage.com quando EMAIL_FROM não está definido', async () => {
+  it('envia com noreply@bmfbrokerage.com quando EMAIL_FROM não está definido', async () => {
     const { service, send } = build();
     await service.sendWelcomeEmail({
       email: 'cliente@example.com',
       name: 'Cliente',
       role: 'CUSTOMER',
     });
-    expect(send.mock.calls[0][0].input.Source).toBe(
-      'noreply@mail.bmfbrokerage.com',
-    );
+    expect(send.mock.calls[0][0].input.Source).toBe('noreply@bmfbrokerage.com');
   });
 
   it('envia com EMAIL_FROM quando definido', async () => {
     const { service, send } = build({
-      EMAIL_FROM: 'BMF Lux Brokerage <noreply@mail.bmfbrokerage.com>',
+      EMAIL_FROM: 'BMF Lux Brokerage <noreply@bmfbrokerage.com>',
     });
     await service.sendWelcomeEmail({
       email: 'cliente@example.com',
@@ -292,7 +290,7 @@ describe('NotificationService remetente, links e conteúdo (#277)', () => {
       role: 'CUSTOMER',
     });
     expect(send.mock.calls[0][0].input.Source).toBe(
-      'BMF Lux Brokerage <noreply@mail.bmfbrokerage.com>',
+      'BMF Lux Brokerage <noreply@bmfbrokerage.com>',
     );
   });
 

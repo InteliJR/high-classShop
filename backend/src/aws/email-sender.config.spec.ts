@@ -23,7 +23,7 @@ function configWith(env: Record<string, string | undefined>) {
 
 describe('email-sender.config', () => {
   it('o remetente padrão é do domínio verificado no SES', () => {
-    expect(DEFAULT_EMAIL_FROM).toBe('noreply@mail.bmfbrokerage.com');
+    expect(DEFAULT_EMAIL_FROM).toBe('noreply@bmfbrokerage.com');
   });
 
   describe('resolveEmailFrom', () => {
@@ -43,19 +43,19 @@ describe('email-sender.config', () => {
     it('usa EMAIL_FROM quando definido', () => {
       expect(
         resolveEmailFrom(
-          configWith({ EMAIL_FROM: 'contato@mail.bmfbrokerage.com' }),
+          configWith({ EMAIL_FROM: 'contato@bmfbrokerage.com' }),
         ),
-      ).toBe('contato@mail.bmfbrokerage.com');
+      ).toBe('contato@bmfbrokerage.com');
     });
 
     it('remove aspas literais e preserva nome de exibição', () => {
       expect(
         resolveEmailFrom(
           configWith({
-            EMAIL_FROM: '"BMF Lux Brokerage <noreply@mail.bmfbrokerage.com>"',
+            EMAIL_FROM: '"BMF Lux Brokerage <noreply@bmfbrokerage.com>"',
           }),
         ),
-      ).toBe('BMF Lux Brokerage <noreply@mail.bmfbrokerage.com>');
+      ).toBe('BMF Lux Brokerage <noreply@bmfbrokerage.com>');
     });
   });
 
@@ -99,8 +99,8 @@ describe('SesService remetente', () => {
 
   it('envia com EMAIL_FROM quando definido', async () => {
     await expect(
-      sourceOfInvite({ ...baseEnv, EMAIL_FROM: 'outro@mail.bmfbrokerage.com' }),
-    ).resolves.toBe('outro@mail.bmfbrokerage.com');
+      sourceOfInvite({ ...baseEnv, EMAIL_FROM: 'outro@bmfbrokerage.com' }),
+    ).resolves.toBe('outro@bmfbrokerage.com');
   });
 
   it('nenhum template de convite cita a Inteli', async () => {
