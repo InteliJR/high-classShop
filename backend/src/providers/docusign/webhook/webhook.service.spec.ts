@@ -63,6 +63,76 @@ describe('DocuSignWebhookService monotonic convergence', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  // Recusa e cancelamento continuam encerrando a venda depois do filtro acima.
+  it.each([
+    ['envelope-declined', ProviderStatus.DECLINED, 'CLIENT_DECLINED'],
+    ['envelope-voided', ProviderStatus.VOIDED, 'CONTRACT_VOIDED'],
+  ])(
+    '%s recusa o contrato e o processo',
+    async (event, providerStatus, reason) => {
+      const contractUpdate = jest.fn().mockResolvedValue({ count: 1 });
+      const processUpdate = jest.fn().mockResolvedValue({ count: 1 });
+      const historyCreate = jest.fn().mockResolvedValue({});
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ locked: null }]),
+        contract: {
+          updateMany: contractUpdate,
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'contract-1' }),
+        },
+        process: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'process-1',
+            status: ProcessStatus.DOCUMENTATION,
+            active_contract_id: 'contract-1',
+            removed_at: null,
+          }),
+          updateMany: processUpdate,
+        },
+        processStatusHistory: { create: historyCreate },
+      };
+      const prisma = {
+        contract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: 'contract-1',
+            process_id: 'process-1',
+            provider_status: ProviderStatus.SENT,
+            status: 'PENDING',
+            provider_meta: {},
+            signed_at: null,
+          }),
+          findUnique: jest.fn().mockResolvedValue(null),
+        },
+        $transaction: jest
+          .fn()
+          .mockImplementation(async (callback) => callback(tx)),
+      } as any;
+
+      await new DocuSignWebhookService(
+        prisma,
+        {} as any,
+      ).handleEnvelopeStatusChanged({ ...completedPayload, event });
+
+      expect(contractUpdate).toHaveBeenCalledWith({
+        where: { id: 'contract-1', provider_status: ProviderStatus.SENT },
+        data: expect.objectContaining({
+          provider_status: providerStatus,
+          status: 'REJECTED',
+        }),
+      });
+      expect(processUpdate).toHaveBeenCalledWith({
+        where: { id: 'process-1', removed_at: null },
+        data: { status: ProcessStatus.REJECTED, active_contract_id: null },
+      });
+      expect(historyCreate).toHaveBeenCalledWith({
+        data: {
+          processId: 'process-1',
+          status: ProcessStatus.REJECTED,
+          reason,
+        },
+      });
+    },
+  );
+
   it('claims a concurrent terminal webhook once and writes explicit history status', async () => {
     let providerStatus = ProviderStatus.SENT;
     const historyCreate = jest.fn().mockResolvedValue({});
