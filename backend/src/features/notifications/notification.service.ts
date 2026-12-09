@@ -732,7 +732,7 @@ ${EMAIL_FOOTER_TEXT}
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
             <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${data.vehicleModel}</p>
-            <p style="margin: 8px 0; color: #334155;"><strong>Valor Final:</strong> R$ ${data.finalPrice.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Valor Final:</strong> ${formatCurrency(data.finalPrice, data.currency)}</p>
             ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${otherPartyName}</p>` : ''}
             <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${data.contractId}</p>
           </div>
@@ -773,7 +773,7 @@ Parabéns ${recipientName}!
 O contrato foi assinado por todas as partes e a transação está concluída.
 
 Veículo: ${data.vehicleModel}
-Valor Final: R$ ${data.finalPrice.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+Valor Final: ${formatCurrency(data.finalPrice, data.currency)}
 ${otherPartyName ? `${isBuyer ? 'Vendedor' : 'Comprador'}: ${otherPartyName}` : ''}
 Contrato ID: ${data.contractId}
 

@@ -135,6 +135,7 @@ export interface ContractSignedEmailDto {
   contractId: string;
   vehicleModel: string;
   finalPrice: number;
+  currency?: ProductCurrency | null;
   signedPdfUrl?: string;
 }
 
