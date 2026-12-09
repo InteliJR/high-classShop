@@ -57,5 +57,21 @@ describe('numberToWords', () => {
       'dois milhões de dólares',
     );
     expect(numberToWords(1500000)).toBe('um milhão, quinhentos mil reais');
+    expect(numberToWords(1000000.5, ProductCurrency.USD)).toBe(
+      'um milhão de dólares e cinquenta centavos',
+    );
+  });
+
+  it('arredonda em centavos antes de separar inteiro e centavos', () => {
+    expect(numberToWords(1.01, ProductCurrency.USD)).toBe(
+      'um dólar e um centavo',
+    );
+    expect(numberToWords(1.999)).toBe('dois reais');
+    expect(numberToWords(0.004)).toBe('zero reais');
+  });
+
+  it('trata moeda null como real', () => {
+    expect(numberToWords(1, null)).toBe('um real');
+    expect(formatCurrency(10, null).replace(/\u00a0/g, ' ')).toBe('R$ 10,00');
   });
 });

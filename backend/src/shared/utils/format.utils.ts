@@ -100,12 +100,12 @@ export function formatRg(value?: string | null): string {
  */
 export function formatCurrency(
   value: number | null | undefined,
-  currency: ProductCurrency,
+  currency?: ProductCurrency | null,
 ): string {
   if (value === null || value === undefined || isNaN(value)) return '';
   return new Intl.NumberFormat('pt-BR', {
     style: 'currency',
-    currency,
+    currency: currency ?? ProductCurrency.BRL,
   }).format(value);
 }
 
@@ -129,12 +129,18 @@ export function formatBRL(value?: number | null): string {
  */
 export function numberToWords(
   value?: number | null,
-  currency: ProductCurrency = ProductCurrency.BRL,
+  currency?: ProductCurrency | null,
 ): string {
   if (value === null || value === undefined || isNaN(value)) return '';
   const [singular, plural] =
     currency === ProductCurrency.USD ? ['dólar', 'dólares'] : ['real', 'reais'];
-  if (value === 0) return `zero ${plural}`;
+
+  // Arredonda em centavos antes de separar: 1.999 vira 2 reais, não
+  // "um real e cem centavos"; 0.004 vira "zero reais", não string vazia.
+  const totalCentavos = Math.round(Math.abs(value) * 100);
+  if (totalCentavos === 0) return `zero ${plural}`;
+  const inteiro = Math.floor(totalCentavos / 100);
+  const centavos = totalCentavos % 100;
 
   const unidades = [
     '',
@@ -214,10 +220,6 @@ export function numberToWords(
 
     return result;
   }
-
-  // Separar parte inteira e decimal
-  const inteiro = Math.floor(Math.abs(value));
-  const centavos = Math.round((Math.abs(value) - inteiro) * 100);
 
   let resultado = '';
 
