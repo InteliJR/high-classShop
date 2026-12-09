@@ -97,6 +97,19 @@ const TERMINAL_PROVIDER_STATUSES = new Set<ProviderStatus>([
  *   }
  * }
  */
+/**
+ * Link do envelope no painel DocuSign. Em DOCUSIGN_ENV=demo (padrão do
+ * DocusignModule) a conta vive em appdemo.docusign.com; o link fixo de
+ * produção levava o destinatário a uma conta inexistente.
+ */
+export function docusignDocumentUrl(envelopeId: string): string {
+  const host =
+    (process.env.DOCUSIGN_ENV ?? 'demo') === 'prod'
+      ? 'app.docusign.com'
+      : 'appdemo.docusign.com';
+  return `https://${host}/documents/details/${encodeURIComponent(envelopeId)}`;
+}
+
 @Injectable()
 export class DocuSignWebhookService {
   private readonly logger = new Logger(DocuSignWebhookService.name);
@@ -564,7 +577,7 @@ export class DocuSignWebhookService {
                 buyerName,
                 sellerEmail,
                 sellerName,
-                docusignLink: `https://app.docusign.com/documents/details/${envelopeId}`,
+                docusignLink: docusignDocumentUrl(envelopeId),
                 contractId: contract.id,
               })
               .catch((err) => {

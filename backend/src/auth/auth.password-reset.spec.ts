@@ -1,0 +1,119 @@
+import { UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { AuthService } from './auth.service';
+
+/**
+ * Fluxo de recuperação de senha: token de uso único e cooldown por usuário.
+ */
+describe('AuthService — recuperação de senha', () => {
+  const originalSecret = process.env.JWT_SECRET_PASSWORD_RESET;
+  let user: {
+    id: string;
+    email: string;
+    name: string;
+    surname: string;
+    password_hash: string;
+  };
+  let prisma: any;
+  let svc: AuthService;
+  let queued: jest.Mock;
+
+  beforeAll(() => {
+    process.env.JWT_SECRET_PASSWORD_RESET = 'reset-secret-test';
+  });
+  afterAll(() => {
+    if (originalSecret === undefined)
+      delete process.env.JWT_SECRET_PASSWORD_RESET;
+    else process.env.JWT_SECRET_PASSWORD_RESET = originalSecret;
+  });
+
+  beforeEach(() => {
+    user = {
+      id: 'u1',
+      email: 'ana@gmail.com',
+      name: 'Ana',
+      surname: 'Silva',
+      password_hash: '$2b$10$hash-original',
+    };
+    prisma = {
+      user: {
+        findFirst: jest.fn(async () => user),
+        findUnique: jest.fn(async () => user),
+        update: jest.fn(async ({ data }) => {
+          user = { ...user, ...data };
+          return user;
+        }),
+      },
+      refreshToken: { deleteMany: jest.fn() },
+    };
+    svc = new AuthService(prisma, new JwtService({}), {} as any, {} as any);
+    queued = jest.fn();
+    (svc as any).queuePasswordResetEmail = queued;
+  });
+
+  async function requestToken(): Promise<string> {
+    await svc.forgotPassword({ email: user.email });
+    return queued.mock.calls[queued.mock.calls.length - 1][0].resetToken;
+  }
+
+  it('gera token e redefine a senha', async () => {
+    const token = await requestToken();
+    await expect(
+      svc.resetPassword({
+        token,
+        new_password: 'nova123',
+        confirm_password: 'nova123',
+      }),
+    ).resolves.toEqual({ message: 'Senha redefinida com sucesso' });
+    expect(prisma.refreshToken.deleteMany).toHaveBeenCalled();
+  });
+
+  it('o mesmo link não pode ser usado duas vezes', async () => {
+    const token = await requestToken();
+    await svc.resetPassword({
+      token,
+      new_password: 'nova123',
+      confirm_password: 'nova123',
+    });
+    await expect(
+      svc.resetPassword({
+        token,
+        new_password: 'outra123',
+        confirm_password: 'outra123',
+      }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('token antigo deixa de valer quando a senha muda por outro caminho', async () => {
+    const token = await requestToken();
+    user.password_hash = '$2b$10$hash-trocado-no-perfil';
+    await expect(
+      svc.resetPassword({
+        token,
+        new_password: 'nova123',
+        confirm_password: 'nova123',
+      }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('limita a 1 e-mail por minuto por usuário', async () => {
+    await svc.forgotPassword({ email: user.email });
+    await svc.forgotPassword({ email: user.email });
+    expect(queued).toHaveBeenCalledTimes(1);
+  });
+
+  it('libera novo e-mail depois do cooldown', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    await svc.forgotPassword({ email: user.email });
+    now.mockReturnValue(1_000_000 + 61_000);
+    await svc.forgotPassword({ email: user.email });
+    expect(queued).toHaveBeenCalledTimes(2);
+    now.mockRestore();
+  });
+
+  it('e-mail inexistente não enfileira nada', async () => {
+    prisma.user.findFirst.mockResolvedValueOnce(null);
+    await svc.forgotPassword({ email: 'ninguem@gmail.com' });
+    expect(queued).not.toHaveBeenCalled();
+  });
+});

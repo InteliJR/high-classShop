@@ -9,7 +9,7 @@ describe('NotificationService proposal emails', () => {
   let sendEmailSafely: jest.SpyInstance;
 
   beforeEach(() => {
-    const sesService = { sesClient: {} } as unknown as SesService;
+    const sesService = { getClient: () => ({}) } as unknown as SesService;
     const configService = {
       get: jest.fn((key: string, defaultValue: string) => {
         if (key === 'NOTIFICATIONS_ENABLED') return 'true';
@@ -250,18 +250,15 @@ describe('NotificationService remetente, links e conteúdo (#277)', () => {
 
   function build(env: Record<string, string | undefined> = {}) {
     const send = jest.fn().mockResolvedValue({ MessageId: 'm-1' });
-    const sesService = { sesClient: { send } } as unknown as SesService;
+    const sesService = { getClient: () => ({ send }) } as unknown as SesService;
     const configService = {
       get: jest.fn((key: string, defaultValue?: unknown) => {
         if (key === 'NOTIFICATIONS_ENABLED') return 'true';
         return key in env ? env[key] : defaultValue;
       }),
     } as unknown as ConfigService;
+    // withAbortTimeout limpa o próprio timer, sem handle aberto no Jest.
     const service = new NotificationService(sesService, configService);
-    // Sem o timer de 5s do timeout, para não deixar handle aberto no Jest.
-    jest
-      .spyOn(service as any, 'withTimeout')
-      .mockImplementation((promise) => promise);
     return { service, send };
   }
 

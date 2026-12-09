@@ -8,6 +8,12 @@ import { formatCurrency } from 'src/shared/utils/format.utils';
 import { getFrontendUrl } from 'src/shared/utils/frontend-url';
 import { resolveEmailFrom } from 'src/aws/email-sender.config';
 import {
+  NON_RETRYABLE_SES_ERRORS,
+  RECIPIENT_SCOPED_SES_ERRORS,
+  sanitizeSubject,
+  withAbortTimeout,
+} from 'src/aws/ses-errors';
+import {
   EMAIL_FOOTER_TEXT,
   escapeHtml,
   renderInviteEmailHtml,
@@ -37,6 +43,11 @@ import {
 // (Railway/Docker) roda em UTC por padrão e, sem timeZone explícito, o horário
 // da reunião sairia com 3h a mais.
 const EMAIL_TIME_ZONE = 'America/Sao_Paulo';
+
+/** Escapa qualquer valor interpolado em HTML (null/undefined viram ''). */
+function esc(value: unknown): string {
+  return escapeHtml(value === null || value === undefined ? '' : String(value));
+}
 
 // ============================================================================
 // NOTIFICATION SERVICE
@@ -79,7 +90,7 @@ export class NotificationService {
     private readonly configService: ConfigService,
   ) {
     // Reuse SES client from SesService
-    this.sesClient = (this.sesService as any).sesClient;
+    this.sesClient = this.sesService.getClient();
     this.fromEmail = resolveEmailFrom(this.configService);
     this.frontendUrl = getFrontendUrl();
     this.notificationsEnabled =
@@ -114,21 +125,6 @@ export class NotificationService {
     }
 
     return true;
-  }
-
-  /**
-   * Cria promise com timeout
-   */
-  private withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-    return Promise.race([
-      promise,
-      new Promise<T>((_, reject) =>
-        setTimeout(
-          () => reject(new Error(`Timeout after ${timeoutMs}ms`)),
-          timeoutMs,
-        ),
-      ),
-    ]);
   }
 
   /**
@@ -199,7 +195,7 @@ export class NotificationService {
             Source: this.fromEmail,
             Destination: { ToAddresses: [recipientEmail] },
             Message: {
-              Subject: { Data: subject, Charset: 'UTF-8' },
+              Subject: { Data: sanitizeSubject(subject), Charset: 'UTF-8' },
               Body: {
                 Html: { Data: htmlBody, Charset: 'UTF-8' },
                 Text: { Data: textBody, Charset: 'UTF-8' },
@@ -207,8 +203,8 @@ export class NotificationService {
             },
           });
 
-          const result = await this.withTimeout(
-            this.sesClient.send(sendCommand),
+          const result = await withAbortTimeout(
+            (abortSignal) => this.sesClient.send(sendCommand, { abortSignal }),
             this.EMAIL_TIMEOUT,
           );
 
@@ -226,6 +222,26 @@ export class NotificationService {
           return; // Exit on success
         } catch (error) {
           lastError = error as Error;
+
+          if (NON_RETRYABLE_SES_ERRORS.has(lastError.name)) {
+            const recipientScoped = RECIPIENT_SCOPED_SES_ERRORS.has(
+              lastError.name,
+            );
+            if (!recipientScoped) {
+              // Problema de conta/credencial/config: afeta todos os envios
+              this.failureCount++;
+              this.lastFailureTime = Date.now();
+            }
+            this.logger.error(` Email rejected by SES (non-retryable)`, {
+              correlationId,
+              type,
+              recipient: recipientEmail,
+              errorName: lastError.name,
+              finalError: lastError.message,
+              circuitBreakerState: `${this.failureCount}/${this.CIRCUIT_BREAKER_THRESHOLD}`,
+            });
+            return;
+          }
 
           // Log retry (except on last attempt)
           if (attempt < this.MAX_RETRIES) {
@@ -302,7 +318,7 @@ export class NotificationService {
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Cadastro concluído</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${fullName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(fullName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
             Seu cadastro na BMF Lux Brokerage foi concluído com sucesso.
           </p>
@@ -520,12 +536,16 @@ ${EMAIL_FOOTER_TEXT}
     );
   }
 
+  /**
+   * E-mail transacional: ignora NOTIFICATIONS_ENABLED de propósito. A flag é um
+   * kill switch de notificações; sem este e-mail o usuário fica trancado fora
+   * da conta e o endpoint forgot-password responde sucesso mesmo assim.
+   */
   async sendPasswordResetEmail(data: PasswordResetEmailDto): Promise<void> {
     if (!this.notificationsEnabled) {
-      this.logger.debug(
-        'Notifications disabled - skipping sendPasswordResetEmail',
+      this.logger.warn(
+        'NOTIFICATIONS_ENABLED=false, mas o e-mail de recuperação de senha é transacional e será enviado mesmo assim',
       );
-      return;
     }
 
     const resetUrl = `${this.frontendUrl.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(
@@ -543,7 +563,7 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Recuperação de Senha</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${data.name}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(data.name)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
             Recebemos uma solicitação para redefinir sua senha. Clique no botão abaixo para criar uma nova senha.
           </p>
@@ -556,7 +576,7 @@ ${EMAIL_FOOTER_TEXT}
             </a>
           </div>
           <p style="font-size: 16px; color: #334155;">
-            Este link expira em ${data.expiresInMinutes} minutos.
+            Este link expira em ${esc(data.expiresInMinutes)} minutos.
           </p>
           <p style="font-size: 14px; color: #64748b;">
             Se você não solicitou essa alteração, ignore este email.
@@ -628,19 +648,19 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Nova Proposta Recebida</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${data.recipientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(data.recipientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            <strong>${data.proposerName}</strong> enviou uma nova proposta de valor.
+            <strong>${esc(data.proposerName)}</strong> enviou uma nova proposta de valor.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
             <p style="margin: 8px 0; color: #334155;"><strong>Valor Proposto:</strong> ${proposedValue}</p>
             <p style="margin: 8px 0; color: #334155;"><strong>Valor Original:</strong> ${originalValue}</p>
             <p style="margin: 8px 0; color: #334155;"><strong>Percentual:</strong> ${percentageOfOriginal}% do valor original</p>
-            ${data.message ? `<p style="margin: 12px 0 8px 0; color: #334155;"><strong>Mensagem:</strong></p><p style="margin: 0; padding: 12px; background-color: #f1f5f9; border-radius: 4px; color: #334155;">${data.message}</p>` : ''}
+            ${data.message ? `<p style="margin: 12px 0 8px 0; color: #334155;"><strong>Mensagem:</strong></p><p style="margin: 0; padding: 12px; background-color: #f1f5f9; border-radius: 4px; color: #334155;">${esc(data.message)}</p>` : ''}
           </div>
           <p style="font-size: 16px; color: #334155;">Você pode aceitar, rejeitar ou enviar uma contraproposta.</p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${this.frontendUrl}/processes/${data.processId}/negotiation"
+            <a href="${this.frontendUrl}/processes/${esc(data.processId)}/negotiation"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -726,21 +746,21 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Contrato Assinado</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${recipientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(recipientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
             Parabéns! O contrato foi assinado por todas as partes e a transação está concluída.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${data.vehicleModel}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${esc(data.vehicleModel)}</p>
             <p style="margin: 8px 0; color: #334155;"><strong>Valor Final:</strong> R$ ${data.finalPrice.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</p>
-            ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${otherPartyName}</p>` : ''}
-            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${data.contractId}</p>
+            ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${esc(otherPartyName)}</p>` : ''}
+            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${esc(data.contractId)}</p>
           </div>
           ${
             data.signedPdfUrl
               ? `
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.signedPdfUrl}"
+            <a href="${esc(data.signedPdfUrl)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -926,9 +946,9 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Agendamento Cancelado</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${data.recipientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(data.recipientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            Informamos que <strong>${data.cancellerName}</strong> cancelou o agendamento.
+            Informamos que <strong>${esc(data.cancellerName)}</strong> cancelou o agendamento.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
             <p style="margin: 8px 0; color: #334155;"><strong>Data Original:</strong> ${new Date(
@@ -947,7 +967,7 @@ ${EMAIL_FOOTER_TEXT}
               hour: '2-digit',
               minute: '2-digit',
             })}</p>
-            <p style="margin: 8px 0; color: #334155;"><strong>Produto:</strong> ${data.productDetails}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Produto:</strong> ${esc(data.productDetails)}</p>
             <p style="margin: 8px 0; color: #334155;"><strong>Cancelado por:</strong> ${data.wasClient ? 'Cliente' : 'Especialista'}</p>
           </div>
           ${
@@ -1027,16 +1047,16 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Reunião ${action}</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${consultantName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(consultantName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            A reunião do seu cliente <strong>${data.clientName}</strong> com o especialista
-            <strong>${data.specialistName}</strong> foi ${action}. Você pode acompanhar em nome do cliente.
+            A reunião do seu cliente <strong>${esc(data.clientName)}</strong> com o especialista
+            <strong>${esc(data.specialistName)}</strong> foi ${action}. Você pode acompanhar em nome do cliente.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${data.processId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${esc(data.processId)}</p>
           </div>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.platformMeetingUrl}"
+            <a href="${esc(data.platformMeetingUrl)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1044,7 +1064,7 @@ ${EMAIL_FOOTER_TEXT}
             </a>
           </div>
           <p style="font-size: 14px; color: #64748b;">Se o botão não funcionar, acesse a plataforma:</p>
-          <p style="font-size: 14px; color: #334155; word-break: break-all;">${data.platformMeetingUrl}</p>
+          <p style="font-size: 14px; color: #334155; word-break: break-all;">${esc(data.platformMeetingUrl)}</p>
         </div>
         <div style="background-color: #f8fafc; padding: 20px; text-align: center; font-size: 13px; color: #64748b; border-top: 1px solid #e2e8f0;">
           <p style="margin: 0;">BMF Lux Brokerage &mdash; Marketplace de Bens de Luxo</p>
@@ -1095,15 +1115,15 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Reunião Iniciada</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${data.clientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(data.clientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            Seu especialista <strong>${data.specialistName}</strong> iniciou a reunião.
+            Seu especialista <strong>${esc(data.specialistName)}</strong> iniciou a reunião.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${data.processId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${esc(data.processId)}</p>
           </div>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.platformMeetingUrl}"
+            <a href="${esc(data.platformMeetingUrl)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1111,11 +1131,11 @@ ${EMAIL_FOOTER_TEXT}
             </a>
           </div>
           <p style="font-size: 14px; color: #64748b;">Se o botão não funcionar, acesse a plataforma:</p>
-          <p style="font-size: 14px; color: #334155; word-break: break-all;">${data.platformMeetingUrl}</p>
+          <p style="font-size: 14px; color: #334155; word-break: break-all;">${esc(data.platformMeetingUrl)}</p>
           ${
             data.meetingLink
               ? `<p style="font-size: 12px; color: #64748b; margin-top: 12px;">Link direto alternativo da sala:</p>
-                 <p style="font-size: 12px; color: #334155; word-break: break-all;">${data.meetingLink}</p>`
+                 <p style="font-size: 12px; color: #334155; word-break: break-all;">${esc(data.meetingLink)}</p>`
               : ''
           }
         </div>
@@ -1171,16 +1191,16 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Reunião Adiantada</h2>
-          <p style="font-size: 16px; color: #334155;">Prezado(a) <strong>${data.clientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Prezado(a) <strong>${esc(data.clientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            Informamos que o especialista <strong>${data.specialistName}</strong> adiantou sua reunião.
+            Informamos que o especialista <strong>${esc(data.specialistName)}</strong> adiantou sua reunião.
             Sua reunião foi adiantada e começará em breve. Acesse a sala pelo link abaixo.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${data.processId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${esc(data.processId)}</p>
           </div>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.platformMeetingUrl}"
+            <a href="${esc(data.platformMeetingUrl)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1188,11 +1208,11 @@ ${EMAIL_FOOTER_TEXT}
             </a>
           </div>
           <p style="font-size: 14px; color: #64748b;">Se o botão não funcionar, acesse a plataforma:</p>
-          <p style="font-size: 14px; color: #334155; word-break: break-all;">${data.platformMeetingUrl}</p>
+          <p style="font-size: 14px; color: #334155; word-break: break-all;">${esc(data.platformMeetingUrl)}</p>
           ${
             data.meetingLink
               ? `<p style="font-size: 12px; color: #64748b; margin-top: 12px;">Link direto alternativo da sala:</p>
-                 <p style="font-size: 12px; color: #334155; word-break: break-all;">${data.meetingLink}</p>`
+                 <p style="font-size: 12px; color: #334155; word-break: break-all;">${esc(data.meetingLink)}</p>`
               : ''
           }
         </div>
@@ -1268,17 +1288,17 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0; font-size: 20px;">Lembrete de Reunião</h2>
-          <p style="font-size: 16px; color: #334155;">Prezado(a) <strong>${data.recipientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Prezado(a) <strong>${esc(data.recipientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            Informamos que sua reunião com <strong>${data.counterpartName}</strong> ${timeLabel}.
+            Informamos que sua reunião com <strong>${esc(data.counterpartName)}</strong> ${timeLabel}.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
             <p style="margin: 8px 0; color: #334155;"><strong>Data:</strong> ${formattedDate}</p>
             <p style="margin: 8px 0; color: #334155;"><strong>Horário:</strong> ${formattedTime}</p>
-            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${data.processId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${esc(data.processId)}</p>
           </div>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${this.frontendUrl}/processes/${data.processId}/meeting"
+            <a href="${this.frontendUrl}/processes/${esc(data.processId)}/meeting"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1349,9 +1369,9 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Proposta Aceita</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${data.proposerName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(data.proposerName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            Excelente notícia! <strong>${data.recipientName}</strong> aceitou sua proposta!
+            Excelente notícia! <strong>${esc(data.recipientName)}</strong> aceitou sua proposta!
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
             <p style="margin: 8px 0; color: #334155;"><strong>Valor Aceito:</strong> ${acceptedValue}</p>
@@ -1360,7 +1380,7 @@ ${EMAIL_FOOTER_TEXT}
             O próximo passo é a geração e assinatura do contrato. Em breve você receberá os documentos via DocuSign.
           </p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${this.frontendUrl}/processes/${data.processId}"
+            <a href="${this.frontendUrl}/processes/${esc(data.processId)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1427,9 +1447,9 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Proposta Não Aceita</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${data.proposerName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(data.proposerName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            Informamos que <strong>${data.recipientName}</strong> não aceitou a proposta de 
+            Informamos que <strong>${esc(data.recipientName)}</strong> não aceitou a proposta de 
             ${rejectedValue}.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
@@ -1442,7 +1462,7 @@ ${EMAIL_FOOTER_TEXT}
             Não desista! Muitas negociações bem-sucedidas passam por várias rodadas de propostas.
           </p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${this.frontendUrl}/processes/${data.processId}/negotiation"
+            <a href="${this.frontendUrl}/processes/${esc(data.processId)}/negotiation"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1646,20 +1666,20 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Contrato Gerado</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${recipientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(recipientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
             O contrato de compra e venda foi gerado com sucesso!
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${data.vehicleDetails}</p>
-            ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${otherPartyName}</p>` : ''}
-            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${data.contractId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${esc(data.vehicleDetails)}</p>
+            ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${esc(otherPartyName)}</p>` : ''}
+            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${esc(data.contractId)}</p>
           </div>
           <p style="font-size: 16px; color: #334155;">
             Em breve você receberá um email do DocuSign com o link para assinatura eletrônica do contrato.
           </p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${this.frontendUrl}/processes/${data.processId}"
+            <a href="${this.frontendUrl}/processes/${esc(data.processId)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1744,19 +1764,19 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Contrato Pronto para Assinatura</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${recipientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(recipientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
             O contrato está pronto e aguardando sua assinatura eletrônica via DocuSign.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${otherPartyName}</p>` : ''}
-            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${data.contractId}</p>
+            ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${esc(otherPartyName)}</p>` : ''}
+            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${esc(data.contractId)}</p>
           </div>
           <p style="font-size: 16px; color: #334155;">
             Clique no botão abaixo para acessar o DocuSign e assinar o contrato:
           </p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.docusignLink}"
+            <a href="${esc(data.docusignLink)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1928,12 +1948,12 @@ ${EMAIL_FOOTER_TEXT}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">${config.title}</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${recipientName}</strong>,</p>
-          <p style="font-size: 16px; color: #334155;">${config.message}</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(recipientName)}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">${esc(config.message)}</p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${data.vehicleDetails}</p>
-            <p style="margin: 8px 0; color: #334155;"><strong>${isSpecialist ? 'Cliente' : 'Especialista'}:</strong> ${otherPartyName}</p>
-            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${data.contractId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${esc(data.vehicleDetails)}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>${isSpecialist ? 'Cliente' : 'Especialista'}:</strong> ${esc(otherPartyName)}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${esc(data.contractId)}</p>
           </div>
           <p style="font-size: 16px; color: #334155;">${config.action}</p>
         </div>
@@ -1970,6 +1990,13 @@ ${EMAIL_FOOTER_TEXT}
   }
 
   async sendAdvisorInviteEmail(data: AdvisorInviteEmailDto): Promise<void> {
+    if (!this.notificationsEnabled) {
+      this.logger.debug(
+        'Notifications disabled - skipping sendAdvisorInviteEmail',
+      );
+      return;
+    }
+
     const subject = `Convite para ser Assessor — ${data.customerName} | BMF Lux Brokerage`;
 
     const html = renderInviteEmailHtml({

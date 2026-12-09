@@ -44,6 +44,18 @@ export class MeetingReminderService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async scanAndNotify() {
+    // Chamado via `void` no setInterval: qualquer erro aqui viraria
+    // unhandled rejection e derrubaria o processo Node.
+    try {
+      await this.runScan();
+    } catch (error) {
+      this.logger.error('Falha no scan de lembretes de reunião', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  private async runScan() {
     const now = new Date();
     const nowTime = now.getTime();
     this.pruneNotificationCache(nowTime);
