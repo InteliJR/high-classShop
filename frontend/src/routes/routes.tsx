@@ -47,6 +47,7 @@ import WhitelabelPage from "../pages/whitelabel/WhitelabelPage";
 import AdminSpecialistJourneyShell from "../components/admin/AdminSpecialistJourneyShell";
 import SpecialistJourneyOverviewPage from "../pages/admin/SpecialistJourneyOverviewPage";
 import SpecialistJourneyProductsPage from "../pages/admin/SpecialistJourneyProductsPage";
+import AdminProductsPage from "../pages/admin/AdminProductsPage";
 
 export default function RouterApp() {
   const routerApp = createBrowserRouter([
@@ -318,6 +319,16 @@ export default function RouterApp() {
         <MainLayout>
           <ProtectedRoute allowedRoles={["ADMIN"]}>
             <MyCompanyPage />
+          </ProtectedRoute>
+        </MainLayout>
+      ),
+    },
+    {
+      path: "/admin/products",
+      element: (
+        <MainLayout>
+          <ProtectedRoute allowedRoles={["ADMIN"]}>
+            <AdminProductsPage />
           </ProtectedRoute>
         </MainLayout>
       ),

@@ -6,14 +6,12 @@ import {
   getAdminSpecialistProducts,
   importAdminCatalogCsv,
   previewAdminCatalogCsv,
+  setAdminProductActive,
   transferAdminProduct,
   type AdminCatalogProduct,
   type CsvImportPreview,
   type ProductImportMode,
 } from "../../services/admin-specialist-journey.service";
-import { deleteCar } from "../../services/cars.service";
-import { deleteBoat } from "../../services/boats.service";
-import { deleteAircraft } from "../../services/aircrafts.service";
 import {
   getSpecialists,
   type Specialist,
@@ -70,12 +68,21 @@ export default function SpecialistJourneyProductsPage() {
     void load(1);
   }, [context.targetSpecialistId]);
 
-  const remove = async (id: string) => {
-    if (!window.confirm("Desativar este produto do catálogo?")) return;
-    if (productType === "CAR") await deleteCar(id);
-    else if (productType === "BOAT") await deleteBoat(id);
-    else await deleteAircraft(id);
-    await load();
+  const setActive = async (id: string, active: boolean) => {
+    const question = active
+      ? "Reativar este produto no catálogo?"
+      : "Desativar este produto do catálogo?";
+    if (!window.confirm(question)) return;
+    setError(null);
+    try {
+      await setAdminProductActive(productType, id, active);
+      await load();
+    } catch (caught) {
+      setError(
+        (caught as { friendlyMessage?: string })?.friendlyMessage ??
+          "Não foi possível alterar o produto.",
+      );
+    }
   };
 
   const transferTargets = specialists.filter(
@@ -267,7 +274,7 @@ export default function SpecialistJourneyProductsPage() {
                   <td className="py-3">{formatCurrency(product.valor, product.currency)}</td>
                   <td className="py-3 capitalize">{product.estado ?? "-"}</td>
                   <td className="py-3">
-                    <span className={`rounded-full px-2 py-1 text-xs ${product.is_active ? "bg-status-good-wash text-status-good" : "bg-border-soft text-muted"}`}>
+                    <span className={`rounded-full px-2 py-1 text-xs ${product.is_active ? "bg-status-ok-wash text-status-ok" : "bg-border-soft text-muted"}`}>
                       {product.is_active ? "Ativo" : "Inativo"}
                     </span>
                   </td>
@@ -292,7 +299,9 @@ export default function SpecialistJourneyProductsPage() {
                       <>
                         <button className="mr-3 text-ink underline" onClick={() => navigate(`/admin/journey/products/edit/${productType.toLowerCase()}s/${product.id}`)}>Editar</button>
                         <button className="mr-3 text-ink underline" onClick={() => { setTransferringId(product.id); setTransferTo(""); }}>Transferir</button>
-                        {product.is_active && <button className="text-status-bad underline" onClick={() => void remove(product.id)}>Desativar</button>}
+                        {product.is_active
+                          ? <button className="text-status-bad underline" onClick={() => void setActive(product.id, false)}>Desativar</button>
+                          : <button className="text-ink underline" onClick={() => void setActive(product.id, true)}>Reativar</button>}
                       </>
                     )}
                   </td>

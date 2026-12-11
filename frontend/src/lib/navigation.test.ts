@@ -51,6 +51,7 @@ describe("getSidebarLinks", () => {
       [
       { to: "/admin/dashboard", label: "Dashboard" },
       { to: "/admin/journey", label: "Jornada por especialista" },
+      { to: "/admin/products", label: "Produtos" },
       { to: "/admin/companies", label: "Escritórios" },
         { to: "/office/consultants", label: "Consultores" },
         { to: "/admin/specialists", label: "Especialistas" },

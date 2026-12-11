@@ -15,7 +15,12 @@ const resourceByType: Record<JourneyProductType, string> = {
   AIRCRAFT: "aircrafts",
 };
 
-export type AdminCatalogProduct = Product & { is_active: boolean };
+export type AdminCatalogProduct = Product & {
+  is_active: boolean;
+  specialist?: { id: string; name: string; surname: string } | null;
+};
+
+export type ProductStatusFilter = "all" | "active" | "inactive";
 
 export type AdminClientOption = {
   id: string;
@@ -37,11 +42,13 @@ export async function getAdminClientOptions(
 // Catálogo de gestão (ativos + inativos) de um especialista. Serve à jornada
 // do admin (o interceptor injeta target_specialist_id) e à tela "Gestão de
 // Produtos" do próprio especialista (o backend força o id dele).
+// `allSpecialists` (só admin) lista os produtos de todos os especialistas.
 export async function getAdminSpecialistProducts(
   productType: JourneyProductType,
   page: number,
   perPage: number,
   search?: string,
+  scope: { status?: ProductStatusFilter; allSpecialists?: boolean } = {},
 ): Promise<{ products: AdminCatalogProduct[]; pagination: PaginationMeta }> {
   const resource = resourceByType[productType];
   const trimmedSearch = search?.trim();
@@ -52,6 +59,10 @@ export async function getAdminSpecialistProducts(
         page,
         perPage,
         ...(trimmedSearch ? { search: trimmedSearch } : {}),
+        ...(scope.status && scope.status !== "all"
+          ? { status: scope.status }
+          : {}),
+        ...(scope.allSpecialists ? { target_specialist_id: undefined } : {}),
       },
     },
   );
@@ -63,6 +74,22 @@ export async function getAdminSpecialistProducts(
         ?.image_url ?? "",
   }));
   return { products, pagination: response.data.meta.pagination };
+}
+
+// Desativa (tira do catálogo) ou reativa um produto. Sem `specialistId`, o
+// interceptor usa o especialista da jornada; a lista geral passa o dono.
+export async function setAdminProductActive(
+  productType: JourneyProductType,
+  productId: string,
+  active: boolean,
+  specialistId?: string,
+): Promise<void> {
+  const resource = resourceByType[productType];
+  const config = specialistId
+    ? { params: { target_specialist_id: specialistId } }
+    : undefined;
+  if (active) await api.patch(`/${resource}/${productId}/reactivate`, {}, config);
+  else await api.delete(`/${resource}/${productId}`, config);
 }
 
 // Transfere o produto para outro especialista. O backend bloqueia (409)

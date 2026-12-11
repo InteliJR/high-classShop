@@ -24,7 +24,10 @@ import {
   PreparedProductImage,
   ProductImageInput,
 } from '../products/product-image-preparation';
-import { buildProductSearchConditions } from 'src/shared/helpers/product-search.helper';
+import {
+  buildProductSearchConditions,
+  parseProductStatus,
+} from 'src/shared/helpers/product-search.helper';
 import {
   applyCurrencyFilter,
   applyRangeFilters,
@@ -135,7 +138,11 @@ export class BoatsService {
 
     //Exact
     const where: any = {};
-    if (!includeInactive) where.is_active = true;
+    // A gestão de produtos pode pedir só ativos ou só inativos.
+    const isActive = includeInactive
+      ? parseProductStatus(appliedFilters?.status)
+      : true;
+    if (isActive !== undefined) where.is_active = isActive;
     const exacts: ExactBoatFilters = {
       estado: appliedFilters?.estado,
       tipo_embarcacao: appliedFilters?.tipo_embarcacao,
@@ -341,6 +348,28 @@ export class BoatsService {
     } catch (error) {
       if (error instanceof NotFoundException) throw error;
       throw new Error(`Erro ao deletar lancha: ${error.message}`);
+    }
+  }
+
+  async reactivate(
+    id: string,
+    client: PrismaService | Prisma.TransactionClient = this.prismaService,
+  ) {
+    try {
+      await updateProductWithMonetaryLock(client, {
+        productType: ProductType.BOAT,
+        productId: id,
+        data: {
+          is_active: true,
+          deactivated_at: null,
+          deactivated_by_sync_job_id: null,
+        },
+        notFoundMessage: 'Lancha não encontrada',
+      });
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof NotFoundException) throw error;
+      throw new Error(`Erro ao reativar lancha: ${error.message}`);
     }
   }
 

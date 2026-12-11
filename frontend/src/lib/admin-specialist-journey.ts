@@ -41,6 +41,9 @@ export function attachAdminSpecialistTarget(
   if (role !== "ADMIN" || !targetId || !isTargetedJourneyRequest(config.url)) {
     return config;
   }
+  // Chamada que já escolhe o especialista vence. A lista geral de produtos
+  // manda a chave com undefined para não herdar o especialista da jornada.
+  if (config.params && "target_specialist_id" in config.params) return config;
   config.params = { ...(config.params ?? {}), target_specialist_id: targetId };
   return config;
 }
