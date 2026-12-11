@@ -274,7 +274,7 @@ export default function SpecialistJourneyProductsPage() {
                   <td className="py-3">{formatCurrency(product.valor, product.currency)}</td>
                   <td className="py-3 capitalize">{product.estado ?? "-"}</td>
                   <td className="py-3">
-                    <span className={`rounded-full px-2 py-1 text-xs ${product.is_active ? "bg-status-good-wash text-status-good" : "bg-border-soft text-muted"}`}>
+                    <span className={`rounded-full px-2 py-1 text-xs ${product.is_active ? "bg-status-ok-wash text-status-ok" : "bg-border-soft text-muted"}`}>
                       {product.is_active ? "Ativo" : "Inativo"}
                     </span>
                   </td>
