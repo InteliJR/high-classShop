@@ -283,3 +283,67 @@ describe('CarsController — admin/all (Gestão de Produtos)', () => {
     expect(carsService.getAllCars).not.toHaveBeenCalled();
   });
 });
+
+describe('CarsController — lista geral e reativação', () => {
+  const admin = { id: 'admin-1', role: UserRole.ADMIN } as any;
+
+  it('admin sem especialista selecionado lista produtos de todos', async () => {
+    const carsService = {
+      getAllCars: jest.fn().mockResolvedValue({ data: [], count: 0 }),
+    } as any;
+    const actorContext = { resolve: jest.fn() } as any;
+    const controller = new (CarsController as any)(
+      carsService,
+      {} as any,
+      actorContext,
+      {} as any,
+      {} as any,
+    );
+
+    await controller.getAllCarsForAdmin({ status: 'inactive' }, admin);
+
+    expect(actorContext.resolve).not.toHaveBeenCalled();
+    expect(carsService.getAllCars).toHaveBeenCalledWith(
+      { page: 1, perPage: 20, appliedFilters: { status: 'inactive' } },
+      true,
+    );
+  });
+
+  it('libera ADMIN e SPECIALIST para reativar', () => {
+    const roles = new Reflector().get(
+      ROLES_KEY,
+      CarsController.prototype.reactivate,
+    );
+    expect(roles).toEqual(
+      expect.arrayContaining([UserRole.ADMIN, UserRole.SPECIALIST]),
+    );
+  });
+
+  it('reativa em nome do especialista dono e audita na mesma transação', async () => {
+    const { controller, carsService, actorContext, audit, tx } = mkController();
+    carsService.reactivate = jest.fn().mockResolvedValue({ ok: true });
+
+    await expect(
+      controller.reactivate('car-1', admin, 'spec-1'),
+    ).resolves.toEqual({ ok: true });
+
+    expect(actorContext.resolve).toHaveBeenCalledWith(
+      admin,
+      'spec-1',
+      ProductType.CAR,
+    );
+    expect(actorContext.assertResourceSpecialist).toHaveBeenCalledWith(
+      expect.objectContaining({ specialistId: 'spec-1' }),
+      'spec-1',
+    );
+    expect(carsService.reactivate).toHaveBeenCalledWith('car-1', tx);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'PRODUCT_REACTIVATE',
+        resourceType: 'CAR',
+        resourceId: 'car-1',
+      }),
+      tx,
+    );
+  });
+});

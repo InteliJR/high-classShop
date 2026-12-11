@@ -230,12 +230,15 @@ export class AircraftsController {
   ) {
     let { page, perPage, target_specialist_id, ...rawFilters } = query;
     ({ page, perPage } = parsePaginationParams(page, perPage));
-    const context = await this.actorContextService.resolve(
-      user,
-      target_specialist_id,
-      ProductType.AIRCRAFT,
-    );
-    rawFilters.specialist_id = context.specialistId;
+    // Admin sem especialista selecionado vê a lista geral de produtos.
+    if (user.role !== UserRole.ADMIN || target_specialist_id) {
+      const context = await this.actorContextService.resolve(
+        user,
+        target_specialist_id,
+        ProductType.AIRCRAFT,
+      );
+      rawFilters.specialist_id = context.specialistId;
+    }
     const { data, count, filters = {} } =
       await this.aircraftsService.getAllAircrafts(
         { page, perPage, appliedFilters: rawFilters },
@@ -357,6 +360,40 @@ export class AircraftsController {
         {
           context,
           action: 'PRODUCT_DEACTIVATE',
+          resourceType: 'AIRCRAFT',
+          resourceId: id,
+        },
+        tx,
+      );
+      return result;
+    });
+  }
+
+  // Devolve ao catálogo um produto desativado. Mesmo controle de acesso
+  // da desativação: o especialista dono ou o admin em nome dele.
+  @Patch(':id/reactivate')
+  @Roles(UserRole.ADMIN, UserRole.SPECIALIST)
+  async reactivate(
+    @Param('id') id: string,
+    @CurrentUser() user: UserEntity,
+    @Query('target_specialist_id') targetSpecialistId?: string,
+  ) {
+    const context = await this.actorContextService.resolve(
+      user,
+      targetSpecialistId,
+      ProductType.AIRCRAFT,
+    );
+    const existing = await this.aircraftsService.findOne(id);
+    this.actorContextService.assertResourceSpecialist(
+      context,
+      existing?.specialist_id,
+    );
+    return this.prisma.$transaction(async (tx) => {
+      const result = await this.aircraftsService.reactivate(id, tx);
+      await this.delegatedAudit.record(
+        {
+          context,
+          action: 'PRODUCT_REACTIVATE',
           resourceType: 'AIRCRAFT',
           resourceId: id,
         },

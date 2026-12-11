@@ -371,7 +371,9 @@ Cada domínio expõe:
   "toSpecialistId": "uuid"
 }
 ```
-- `DELETE /cars|boats|aircrafts/:id`
+- `GET /cars|boats|aircrafts/admin/all` (ADMIN e SPECIALIST) — gestão de produtos, com ativos e inativos. Query: `page`, `perPage`, `search`, `status=active|inactive` (ausente traz os dois), `target_specialist_id`. O especialista vê só os próprios; o admin com `target_specialist_id` vê os daquele especialista e, sem ele, a lista geral de todos.
+- `PATCH /cars|boats|aircrafts/:id/reactivate` (ADMIN e SPECIALIST) — devolve ao catálogo um produto desativado (`is_active: true`, limpa `deactivated_at`). Mesmo controle de acesso do `DELETE`: o especialista dono ou o admin com o `target_specialist_id` do dono. Auditado como `PRODUCT_REACTIVATE`. Resposta: `{ "ok": true }`.
+- `DELETE /cars|boats|aircrafts/:id` — desativa (exclusão lógica, `is_active: false`); processos, propostas e contratos vinculados ficam intactos. Auditado como `PRODUCT_DEACTIVATE`.
   - payload:
 ```json
 {

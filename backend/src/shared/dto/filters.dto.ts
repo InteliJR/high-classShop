@@ -34,6 +34,8 @@ export class FiltersCarMeta {
   combustivel?: combustivelCarValues;
   // Filtro adicional para vincular produtos a um especialista específico
   specialist_id?: string;
+  // Gestão de produtos: active | inactive (ausente = os dois)
+  status?: string;
 }
 export class ContainsCarFilters {
   marca?: string;
@@ -75,6 +77,8 @@ export class FiltersBoatMeta {
   motor?: string;
   // Filtro adicional para vincular produtos a um especialista específico
   specialist_id?: string;
+  // Gestão de produtos: active | inactive (ausente = os dois)
+  status?: string;
 }
 export class ExactBoatFilters {
   estado?: estadoValues;
@@ -109,6 +113,8 @@ export class FiltersAircraftMeta {
   assentos_max?: number;
   // Filtro adicional para vincular produtos a um especialista específico
   specialist_id?: string;
+  // Gestão de produtos: active | inactive (ausente = os dois)
+  status?: string;
 }
 export class ExactAircraftFilters {
   tipo_aeronave?: tipoAeronaveValues;

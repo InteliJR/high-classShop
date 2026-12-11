@@ -24,7 +24,10 @@ import {
   PreparedProductImage,
   ProductImageInput,
 } from '../products/product-image-preparation';
-import { buildProductSearchConditions } from 'src/shared/helpers/product-search.helper';
+import {
+  buildProductSearchConditions,
+  parseProductStatus,
+} from 'src/shared/helpers/product-search.helper';
 import {
   applyCurrencyFilter,
   applyRangeFilters,
@@ -113,7 +116,11 @@ export class CarsService {
 
     // Separação dos filtros
     const where: any = {};
-    if (!includeInactive) where.is_active = true;
+    // A gestão de produtos pode pedir só ativos ou só inativos.
+    const isActive = includeInactive
+      ? parseProductStatus(appliedFilters?.status)
+      : true;
+    if (isActive !== undefined) where.is_active = isActive;
 
     // Exact
     const exacts: ExactCarFilters = {
@@ -319,6 +326,28 @@ export class CarsService {
     } catch (error) {
       if (error instanceof NotFoundException) throw error;
       throw new Error(`Erro ao deletar carro: ${error.message}`);
+    }
+  }
+
+  async reactivate(
+    id: string,
+    client: PrismaService | Prisma.TransactionClient = this.prismaService,
+  ) {
+    try {
+      await updateProductWithMonetaryLock(client, {
+        productType: ProductType.CAR,
+        productId: id,
+        data: {
+          is_active: true,
+          deactivated_at: null,
+          deactivated_by_sync_job_id: null,
+        },
+        notFoundMessage: 'Carro não encontrado',
+      });
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof NotFoundException) throw error;
+      throw new Error(`Erro ao reativar carro: ${error.message}`);
     }
   }
 

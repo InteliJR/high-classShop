@@ -71,6 +71,33 @@ describe('CarsService — getAllCars (busca e ordenação)', () => {
     return { service, findMany, count };
   }
 
+  it.each([
+    ['active', { is_active: true }],
+    ['inactive', { is_active: false }],
+    [undefined, {}],
+  ])('gestão filtra a situação %s', async (status, expected) => {
+    const { service, findMany } = mkService();
+
+    await service.getAllCars(
+      { page: 1, perPage: 20, appliedFilters: { status } },
+      true,
+    );
+
+    expect(findMany.mock.calls[0][0].where).toEqual(expected);
+  });
+
+  it('listagem pública ignora status e traz só ativos', async () => {
+    const { service, findMany } = mkService();
+
+    await service.getAllCars({
+      page: 1,
+      perPage: 20,
+      appliedFilters: { status: 'inactive' },
+    });
+
+    expect(findMany.mock.calls[0][0].where).toEqual({ is_active: true });
+  });
+
   it('ordena por created_at desc e id asc para paginação estável', async () => {
     const { service, findMany } = mkService();
 
