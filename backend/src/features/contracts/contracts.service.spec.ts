@@ -1970,6 +1970,29 @@ describe('ContractsService — buildFormFields zera comissão no DocuSign', () =
     expect(fields.vehicle_model).toBe('Carro X');
     expect(fields.platform_name).toBe('Plat');
   });
+
+  it('venda em dólar sai em US$ e por extenso em dólares', () => {
+    const svc = new ContractsService(
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    const fields = (svc as any).buildFormFields(
+      { ...dto, vehicle_price: 250000, payment_seller_value: 250000 },
+      'CAR',
+      ProductCurrency.USD,
+    );
+
+    expect(fields.vehicle_price).toMatch(/^US\$\s*250\.000,00$/);
+    expect(fields.vehicle_price_written).toBe(
+      'duzentos e cinquenta mil dólares',
+    );
+    expect(fields.payment_seller_value_written).toBe(
+      'duzentos e cinquenta mil dólares',
+    );
+    expect(fields.specialist_value_written).toBe('zero dólares');
+  });
 });
 
 describe('stripContractDocumentFields', () => {

@@ -71,6 +71,22 @@ describe('NotificationService proposal emails', () => {
     expect(JSON.stringify(sendEmailSafely.mock.calls[0])).not.toContain('R$');
   });
 
+  it('uses USD in the contract signed HTML and plain-text bodies', async () => {
+    await service.sendContractSignedEmail({
+      buyerEmail: 'buyer@example.com',
+      buyerName: 'Buyer',
+      contractId: 'contract-1',
+      vehicleModel: 'Carro',
+      finalPrice: 250000,
+      currency: ProductCurrency.USD,
+    });
+
+    const [, , , htmlBody, textBody] = sendEmailSafely.mock.calls[0];
+    expect(htmlBody).toContain('US$');
+    expect(textBody).toContain('US$');
+    expect(JSON.stringify(sendEmailSafely.mock.calls[0])).not.toContain('R$');
+  });
+
   it('uses USD in the accepted proposal HTML and plain-text bodies', async () => {
     await service.sendProposalAcceptedEmail({
       proposerEmail: 'seller@example.com',
