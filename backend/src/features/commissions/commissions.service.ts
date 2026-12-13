@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ProductCurrency } from '@prisma/client';
 import { PrismaService } from 'src/prisma/prisma.service';
 
 export interface SaleCommission {
@@ -8,6 +9,7 @@ export interface SaleCommission {
   clientName: string;
   specialistName: string;
   saleValue: number;
+  currency: ProductCurrency; // moeda do negócio; os valores não são convertidos
   totalCommission: number;
   totalCommissionRate: number; // % da venda
   specialistValue: number;
@@ -32,7 +34,8 @@ export class CommissionsService {
    */
   async listSales(): Promise<SaleCommission[]> {
     const contracts = await this.prisma.contract.findMany({
-      where: { status: 'SIGNED' },
+      // Processo removido pelo admin (ex.: teste) sai do consolidado.
+      where: { status: 'SIGNED', process: { removed_at: null } },
       orderBy: { signed_at: 'desc' },
       include: {
         process: {
@@ -83,6 +86,8 @@ export class CommissionsService {
         clientName: fullName(p?.client),
         specialistName: c.specialist_name ?? fullName(p?.specialist),
         saleValue,
+        currency:
+          p?.negotiation_currency ?? product?.currency ?? ProductCurrency.BRL,
         totalCommission,
         totalCommissionRate:
           saleValue > 0 ? round2((totalCommission / saleValue) * 100) : 0,

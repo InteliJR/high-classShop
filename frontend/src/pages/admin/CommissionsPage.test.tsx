@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CommissionsPage from "./CommissionsPage";
 import { getSpecialists, updateSpecialist } from "../../services/specialists.service";
+import { getSalesCommissions } from "../../services/commissions.service";
 
 vi.mock("../../services/companies.service", () => ({
   getCompanies: vi.fn().mockResolvedValue([]),
@@ -11,6 +12,9 @@ vi.mock("../../services/companies.service", () => ({
 vi.mock("../../services/specialists.service", () => ({
   getSpecialists: vi.fn(),
   updateSpecialist: vi.fn(),
+}));
+vi.mock("../../services/commissions.service", () => ({
+  getSalesCommissions: vi.fn(),
 }));
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -117,5 +121,35 @@ describe("CommissionsPage", () => {
         commission_rate: 1.5,
       }),
     );
+  });
+
+  it("mostra a venda em dólar na moeda do negócio, sem R$", async () => {
+    vi.mocked(getSpecialists).mockResolvedValue([]);
+    vi.mocked(getSalesCommissions).mockResolvedValue([
+      {
+        processId: "process-1",
+        productType: "CAR",
+        productLabel: "Porsche 911",
+        clientName: "Ana Silva",
+        specialistName: "Bruno Costa",
+        saleValue: 100000,
+        currency: "USD",
+        totalCommission: 5000,
+        totalCommissionRate: 5,
+        specialistValue: 1000,
+        officeName: null,
+        officeValue: 0,
+        platformValue: 4000,
+        restante: 4000,
+        signedAt: null,
+      },
+    ]);
+
+    render(<CommissionsPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Por venda/ }));
+
+    expect(await screen.findByText("Porsche 911")).toBeTruthy();
+    expect(screen.getByText(/US\$\s*100\.000,00/)).toBeTruthy();
+    expect(screen.queryByText(/R\$/)).toBeNull();
   });
 });
