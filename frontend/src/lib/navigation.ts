@@ -99,6 +99,7 @@ const ROLE_SIDEBAR_LINKS: Record<
       label: "Jornada por especialista",
       icon: "clipboard-list",
     },
+    { to: "/admin/products", label: "Produtos", icon: "package" },
     { to: "/admin/companies", label: "Escritórios", icon: "building" },
     { to: "/office/consultants", label: "Consultores", icon: "users" },
     {

@@ -23,6 +23,51 @@ export type ActorContext = {
   delegated: boolean;
 };
 
+type RepresentableUser = {
+  role: UserRole;
+  is_active: boolean;
+  speciality: ProductType | null;
+};
+
+// Por que o admin não pode agir em nome deste usuário (null = pode). A mesma
+// regra autoriza a ação e avisa na lista de produtos antes de o admin tentar.
+export function representationBlock(
+  specialist: RepresentableUser | null,
+  requiredSpeciality?: ProductType,
+): string | null {
+  if (!specialist || specialist.role !== UserRole.SPECIALIST) {
+    return 'O usuário não é um especialista.';
+  }
+  if (!specialist.is_active) return 'O especialista está inativo.';
+  if (requiredSpeciality && specialist.speciality !== requiredSpeciality) {
+    return 'A especialidade do especialista não corresponde a este tipo de produto.';
+  }
+  return null;
+}
+
+// Gestão de produtos: marca em cada item se o admin pode agir em nome do dono.
+export async function withOwnerBlock<T extends { specialist_id: string | null }>(
+  prisma: Pick<PrismaService, 'user'>,
+  items: T[],
+  productType: ProductType,
+): Promise<(T & { owner_block: string | null })[]> {
+  if (items.length === 0) return [];
+  const ids = [
+    ...new Set(items.map((item) => item.specialist_id).filter(Boolean)),
+  ] as string[];
+  const owners = await prisma.user.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, role: true, is_active: true, speciality: true },
+  });
+  const byId = new Map(owners.map((owner) => [owner.id, owner]));
+  return items.map((item) => ({
+    ...item,
+    owner_block: item.specialist_id
+      ? representationBlock(byId.get(item.specialist_id) ?? null, productType)
+      : 'Produto sem especialista responsável.',
+  }));
+}
+
 @Injectable()
 export class ActorContextService {
   constructor(private readonly prisma: PrismaService) {}
@@ -90,22 +135,8 @@ export class ActorContextService {
         surname: true,
       },
     });
-    if (!specialist || specialist.role !== UserRole.SPECIALIST) {
-      throw new ForbiddenException(
-        'O usuário representado deve ser um especialista existente.',
-      );
-    }
-    if (!specialist.is_active) {
-      throw new ForbiddenException('O especialista representado está inativo.');
-    }
-    if (
-      requiredSpeciality &&
-      specialist.speciality !== requiredSpeciality
-    ) {
-      throw new ForbiddenException(
-        'A especialidade do especialista representado não corresponde ao recurso.',
-      );
-    }
+    const block = representationBlock(specialist, requiredSpeciality);
+    if (block || !specialist) throw new ForbiddenException(block);
 
     return {
       actorId: actor.id,
