@@ -5,6 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Prisma, ProductType } from '@prisma/client';
+import { withOwnerBlock } from 'src/shared/actor-context/actor-context.service';
 import { CreateBoatDto } from './dto/create-boat.dto';
 import { UpdateBoatDto } from './dto/update-boat.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
@@ -233,7 +234,9 @@ export class BoatsService {
     );
 
     return {
-      data: boatEntities,
+      data: includeInactive
+        ? await withOwnerBlock(this.prismaService, boatEntities, ProductType.BOAT)
+        : boatEntities,
       count: total,
       filters: appliedFilters,
     };

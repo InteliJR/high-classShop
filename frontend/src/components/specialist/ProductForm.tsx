@@ -75,6 +75,10 @@ export default function ProductForm({
   const userSpeciality = (adminJourney?.specialist.speciality ??
     user?.speciality) as SpecialityType;
   const userRole = user?.role as UserRole;
+  // Volta para quem abriu o formulário: a jornada ou a lista geral de produtos.
+  const productsRoute = adminJourney
+    ? (adminJourney.returnTo ?? adminJourneyRoute("products"))
+    : "/specialist/products";
 
   // Define o tipo de produto baseado na especialidade do usuário
   const [productType, setProductType] = useState<ProductType>(
@@ -310,7 +314,7 @@ export default function ProductForm({
               "Produto criado, mas não foi possível vinculá-lo automaticamente ao processo. Use a tela de seleção de produto para vinculá-lo manualmente.",
             );
             navigate(
-              adminJourney ? adminJourneyRoute("products") : "/specialist/products",
+              productsRoute,
             );
             return;
           }
@@ -334,7 +338,7 @@ export default function ProductForm({
 
       // Navega para a lista de produtos
       navigate(
-        adminJourney ? adminJourneyRoute("products") : "/specialist/products",
+        productsRoute,
       );
     } catch (error: any) {
       console.error("Erro ao salvar produto:", error);
@@ -485,7 +489,7 @@ export default function ProductForm({
           type="button"
           onClick={() =>
             navigate(
-              adminJourney ? adminJourneyRoute("products") : "/specialist/products",
+              productsRoute,
             )
           }
           className="px-6 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 transition"

@@ -7,7 +7,6 @@ import {
   importAdminCatalogCsv,
   previewAdminCatalogCsv,
   setAdminProductActive,
-  transferAdminProduct,
   type AdminCatalogProduct,
   type CsvImportPreview,
   type ProductImportMode,
@@ -19,6 +18,7 @@ import {
 import { formatCurrency } from "../../lib/currency";
 import Button from "../../components/ui/button";
 import { Alert } from "../../components/ui/alert";
+import ProductTransferAction from "../../components/admin/ProductTransferAction";
 
 export default function SpecialistJourneyProductsPage() {
   const context = useAdminSpecialistJourney();
@@ -34,8 +34,6 @@ export default function SpecialistJourneyProductsPage() {
   const [syncConfirmed, setSyncConfirmed] = useState(false);
   const [importing, setImporting] = useState(false);
   const [specialists, setSpecialists] = useState<Specialist[]>([]);
-  const [transferringId, setTransferringId] = useState<string | null>(null);
-  const [transferTo, setTransferTo] = useState("");
 
   useEffect(() => {
     void getSpecialists()
@@ -81,37 +79,6 @@ export default function SpecialistJourneyProductsPage() {
       setError(
         (caught as { friendlyMessage?: string })?.friendlyMessage ??
           "Não foi possível alterar o produto.",
-      );
-    }
-  };
-
-  const transferTargets = specialists.filter(
-    (item) =>
-      item.is_active !== false &&
-      item.speciality === productType &&
-      item.id !== context.targetSpecialistId,
-  );
-
-  const transfer = async (id: string) => {
-    const target = transferTargets.find((item) => item.id === transferTo);
-    if (!target) return;
-    if (
-      !window.confirm(
-        `Transferir este produto para ${target.name} ${target.surname}?`,
-      )
-    ) {
-      return;
-    }
-    setError(null);
-    try {
-      await transferAdminProduct(productType, id, target.id);
-      setTransferringId(null);
-      setTransferTo("");
-      await load();
-    } catch (caught) {
-      setError(
-        (caught as { friendlyMessage?: string })?.friendlyMessage ??
-          "Não foi possível transferir o produto.",
       );
     }
   };
@@ -279,31 +246,17 @@ export default function SpecialistJourneyProductsPage() {
                     </span>
                   </td>
                   <td className="py-3 text-right">
-                    {transferringId === product.id ? (
-                      <span className="inline-flex flex-wrap items-center justify-end gap-2">
-                        <select
-                          aria-label="Novo especialista responsável"
-                          value={transferTo}
-                          onChange={(event) => setTransferTo(event.target.value)}
-                          className="rounded-lg border border-border bg-surface px-2 py-1 text-sm"
-                        >
-                          <option value="">Selecione o especialista</option>
-                          {transferTargets.map((item) => (
-                            <option key={item.id} value={item.id}>{item.name} {item.surname}</option>
-                          ))}
-                        </select>
-                        <button className="text-ink underline disabled:opacity-50" disabled={!transferTo} onClick={() => void transfer(product.id)}>Confirmar</button>
-                        <button className="text-muted underline" onClick={() => setTransferringId(null)}>Cancelar</button>
-                      </span>
-                    ) : (
-                      <>
                         <button className="mr-3 text-ink underline" onClick={() => navigate(`/admin/journey/products/edit/${productType.toLowerCase()}s/${product.id}`)}>Editar</button>
-                        <button className="mr-3 text-ink underline" onClick={() => { setTransferringId(product.id); setTransferTo(""); }}>Transferir</button>
+                        <ProductTransferAction
+                          productType={productType}
+                          product={product}
+                          specialists={specialists}
+                          onTransferred={() => void load()}
+                          onError={setError}
+                        />
                         {product.is_active
                           ? <button className="text-status-bad underline" onClick={() => void setActive(product.id, false)}>Desativar</button>
                           : <button className="text-ink underline" onClick={() => void setActive(product.id, true)}>Reativar</button>}
-                      </>
-                    )}
                   </td>
                 </tr>
               ))}

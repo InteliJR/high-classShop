@@ -48,6 +48,7 @@ import AdminSpecialistJourneyShell from "../components/admin/AdminSpecialistJour
 import SpecialistJourneyOverviewPage from "../pages/admin/SpecialistJourneyOverviewPage";
 import SpecialistJourneyProductsPage from "../pages/admin/SpecialistJourneyProductsPage";
 import AdminProductsPage from "../pages/admin/AdminProductsPage";
+import AdminProductEditPage from "../pages/admin/AdminProductEditPage";
 
 export default function RouterApp() {
   const routerApp = createBrowserRouter([
@@ -329,6 +330,16 @@ export default function RouterApp() {
         <MainLayout>
           <ProtectedRoute allowedRoles={["ADMIN"]}>
             <AdminProductsPage />
+          </ProtectedRoute>
+        </MainLayout>
+      ),
+    },
+    {
+      path: "/admin/products/edit/:productType/:id",
+      element: (
+        <MainLayout>
+          <ProtectedRoute allowedRoles={["ADMIN"]}>
+            <AdminProductEditPage />
           </ProtectedRoute>
         </MainLayout>
       ),

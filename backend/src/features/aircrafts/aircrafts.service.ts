@@ -15,6 +15,7 @@ import {
   FiltersAircraftMeta,
 } from 'src/shared/dto/filters.dto';
 import { Prisma, ProductType } from '@prisma/client';
+import { withOwnerBlock } from 'src/shared/actor-context/actor-context.service';
 import { updateProductWithMonetaryLock } from '../products/product-monetary-lock';
 import { publicAircraftSelect } from 'src/shared/selects/public-catalog.select';
 import { randomUUID } from 'node:crypto';
@@ -264,7 +265,9 @@ export class AircraftsService {
     );
 
     return {
-      data: aircraftsEntities,
+      data: includeInactive
+        ? await withOwnerBlock(this.prismaService, aircraftsEntities, ProductType.AIRCRAFT)
+        : aircraftsEntities,
       count: total,
       filters: appliedFilters,
     };

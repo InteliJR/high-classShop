@@ -18,6 +18,8 @@ const resourceByType: Record<JourneyProductType, string> = {
 export type AdminCatalogProduct = Product & {
   is_active: boolean;
   specialist?: { id: string; name: string; surname: string } | null;
+  // Lista de gestão: por que o admin não pode agir em nome do dono (null = pode).
+  owner_block?: string | null;
 };
 
 export type ProductStatusFilter = "all" | "active" | "inactive";
