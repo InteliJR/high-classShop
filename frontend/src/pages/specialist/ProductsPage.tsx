@@ -20,6 +20,9 @@ import { productsListReturnState } from "../../lib/products-list-return";
 
 const PRODUCTS_PER_PAGE = 20;
 const SEARCH_DEBOUNCE_MS = 300;
+// Página válida na URL: inteiro positivo de até 6 dígitos. Qualquer outra
+// coisa (`abc`, `-1`, `3abc`, número gigante) vale como página 1.
+const PAGE_PARAM_PATTERN = /^[1-9]\d{0,5}$/;
 
 const productTypeRoute: Record<SpecialityType, string> = {
   CAR: "cars",
@@ -51,12 +54,11 @@ export default function ProductsPage() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const search = (searchParams.get("q") ?? "").trim();
-  const requestedPage = Math.max(
-    1,
-    Number.parseInt(searchParams.get("page") ?? "", 10) || 1,
-  );
-  // Levado ao formulário de produto para ele voltar a esta página e busca.
-  const listReturnState = productsListReturnState(`?${searchParams}`);
+  const pageParam = searchParams.get("page");
+  const requestedPage =
+    pageParam !== null && PAGE_PARAM_PATTERN.test(pageParam)
+      ? Number(pageParam)
+      : 1;
 
   const [products, setProducts] = useState<AdminCatalogProduct[]>([]);
   const [page, setPage] = useState(requestedPage);
@@ -69,6 +71,11 @@ export default function ProductsPage() {
   // searchTerm do AppContext nunca era preenchido nesta tela. O campo começa
   // com o termo da URL; o termo aplicado é o `q` da URL.
   const [searchInput, setSearchInput] = useState(search);
+  // Último `q` que o campo já reflete. Se a URL muda por fora (link da
+  // sidebar, voltar do navegador), o campo passa a mostrar o termo da URL;
+  // o próprio debounce atualiza esta ref antes de gravar a URL, para não
+  // apagar o que o usuário continuou digitando.
+  const searchShownInInput = useRef(search);
 
   // Só a resposta da última requisição vale: digitar rápido dispara várias e
   // elas podem voltar fora de ordem.
@@ -90,24 +97,37 @@ export default function ProductsPage() {
     [setSearchParams],
   );
 
+  useEffect(() => {
+    if (search === searchShownInInput.current) return;
+    searchShownInInput.current = search;
+    setSearchInput(search);
+  }, [search]);
+
+  // `page` inválido na URL é tratado como página 1; limpa a URL para não
+  // levar o valor inválido adiante (por exemplo, no retorno da edição).
+  useEffect(() => {
+    if (pageParam !== null && pageParam !== String(requestedPage)) {
+      goToPage(requestedPage);
+    }
+  }, [pageParam, requestedPage, goToPage]);
+
   // Busca nova sempre recomeça da primeira página.
   useEffect(() => {
     const term = searchInput.trim();
     if (term === search) return;
-    const timer = setTimeout(
-      () =>
-        setSearchParams(
-          (current) => {
-            const next = new URLSearchParams(current);
-            if (term) next.set("q", term);
-            else next.delete("q");
-            next.delete("page");
-            return next;
-          },
-          { replace: true },
-        ),
-      SEARCH_DEBOUNCE_MS,
-    );
+    const timer = setTimeout(() => {
+      searchShownInInput.current = term;
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          if (term) next.set("q", term);
+          else next.delete("q");
+          next.delete("page");
+          return next;
+        },
+        { replace: true },
+      );
+    }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [searchInput, search, setSearchParams]);
 
@@ -115,6 +135,7 @@ export default function ProductsPage() {
     async (targetPage: number) => {
       if (!speciality) return;
       const requestId = ++latestRequest.current;
+      let redirecting = false;
       setLoading(true);
       setError(null);
       try {
@@ -128,7 +149,10 @@ export default function ProductsPage() {
         if (requestId !== latestRequest.current) return;
         // Página da URL além da última (lista encolheu ou link antigo): vai
         // para a última página em vez de mostrar a lista vazia.
+        // O carregamento continua ligado até a nova página chegar, para não
+        // piscar a lista vazia no meio do caminho.
         if (targetPage > 1 && targetPage > pagination.total_pages) {
+          redirecting = true;
           goToPage(Math.max(1, Math.ceil(pagination.total_pages)));
           return;
         }
@@ -145,7 +169,9 @@ export default function ProductsPage() {
             "Não foi possível carregar seus produtos.",
         );
       } finally {
-        if (requestId === latestRequest.current) setLoading(false);
+        if (requestId === latestRequest.current && !redirecting) {
+          setLoading(false);
+        }
       }
     },
     [speciality, search, goToPage],
@@ -193,7 +219,8 @@ export default function ProductsPage() {
     if (!speciality) return;
     navigate(
       `/specialist/products/edit/${productTypeRoute[speciality]}/${id}`,
-      { state: listReturnState },
+      // Leva página e busca para o formulário voltar ao mesmo ponto da lista.
+      { state: productsListReturnState(`?${searchParams}`) },
     );
   };
 
@@ -204,9 +231,7 @@ export default function ProductsPage() {
         actions={
           <Button
             type="button"
-            onClick={() =>
-              navigate("/specialist/products/new", { state: listReturnState })
-            }
+            onClick={() => navigate("/specialist/products/new")}
           >
             <Plus size={16} />
             Novo Produto
