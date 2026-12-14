@@ -38,28 +38,33 @@ import {
   isCommissionConfigured,
   parseCommissionRateInput,
 } from "../../lib/commission-rate";
+import { formatCurrency, type ProductCurrency } from "../../lib/currency";
 
-const brl = (n: number) =>
-  n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+// Cada venda na moeda do próprio negócio (sem conversão). O padrão cobre a API
+// antiga, que ainda não manda `currency`.
+const money = (n: number, currency: ProductCurrency = "BRL") =>
+  formatCurrency(n, currency);
 
 function exportSalesCsv(sales: SaleCommission[]) {
   const header = [
     "Produto",
     "Cliente",
     "Especialista",
+    "Moeda",
     "Venda",
     "Comissao total",
     "% total",
-    "Especialista (R$)",
+    "Valor especialista",
     "Escritorio",
-    "Escritorio (R$)",
-    "Plataforma (R$)",
+    "Valor escritorio",
+    "Valor plataforma",
     "Assinado em",
   ];
   const rows = sales.map((s) => [
     s.productLabel,
     s.clientName,
     s.specialistName,
+    s.currency,
     s.saleValue,
     s.totalCommission,
     s.totalCommissionRate,
@@ -93,19 +98,21 @@ function exportSalesPdf(sales: SaleCommission[]) {
     "Produto",
     "Cliente",
     "Especialista",
+    "Moeda",
     "Venda",
     "Comissão total",
     "% total",
-    "Especialista (R$)",
+    "Valor especialista",
     "Escritório",
-    "Escritório (R$)",
-    "Plataforma (R$)",
+    "Valor escritório",
+    "Valor plataforma",
     "Assinado em",
   ];
   const rows = sales.map((s) => [
     s.productLabel,
     s.clientName,
     s.specialistName,
+    s.currency,
     s.saleValue,
     s.totalCommission,
     s.totalCommissionRate,
@@ -400,13 +407,13 @@ function SaleCard({
         <div>
           <span className="text-muted">Venda: </span>
           <span className="font-semibold text-ink">
-            {brl(sale.saleValue)}
+            {money(sale.saleValue, sale.currency)}
           </span>
         </div>
         <div>
           <span className="text-muted">Comissão total: </span>
           <span className="font-semibold text-ink">
-            {brl(sale.totalCommission)}
+            {money(sale.totalCommission, sale.currency)}
           </span>
           <span className="text-subtle">
             {" "}
@@ -421,6 +428,7 @@ function SaleCard({
           value={sale.specialistValue}
           share={specialistShareOfPool}
           shareLabel="do total"
+          currency={sale.currency}
           color="bg-emerald-500"
         />
 
@@ -430,6 +438,7 @@ function SaleCard({
             value={sale.officeValue}
             share={officeShareOfPool}
             shareLabel="do total"
+            currency={sale.currency}
             color="bg-sky-500"
           />
         )}
@@ -438,6 +447,7 @@ function SaleCard({
           value={sale.platformValue}
           share={platformShareOfPool}
           shareLabel="do total"
+          currency={sale.currency}
           color="bg-violet-500"
         />
       </div>
@@ -451,12 +461,14 @@ function SplitBar({
   share,
   shareLabel,
   color,
+  currency,
 }: {
   label: string;
   value: number;
   share: number;
   shareLabel: string;
   color: string;
+  currency: ProductCurrency;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -468,7 +480,7 @@ function SplitBar({
         />
       </div>
       <span className="w-28 text-right text-sm font-medium text-ink">
-        {brl(value)}
+        {money(value, currency)}
       </span>
       <span className="w-32 text-right text-xs text-subtle">
         {Math.round(share)}% {shareLabel}

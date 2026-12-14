@@ -145,9 +145,14 @@ export class DocuSignWebhookService {
    * @returns Status provider correspondente
    */
   private mapEventToProviderStatus(event: string): string | null {
-    return (
-      mapDocusignStatusToProviderStatus(event.replace('envelope-', '')) || null
+    // Só eventos do envelope mudam o contrato. Eventos de destinatário
+    // (recipient-*) e outros desconhecidos caíam no ERROR do mapper, que é
+    // terminal: recusavam o contrato antes de todos assinarem.
+    if (!event.startsWith('envelope-')) return null;
+    const status = mapDocusignStatusToProviderStatus(
+      event.slice('envelope-'.length),
     );
+    return status === ProviderStatus.ERROR ? null : status;
   }
 
   /**
@@ -541,6 +546,7 @@ export class DocuSignWebhookService {
           process: {
             select: {
               removed_at: true,
+              negotiation_currency: true,
               client: { select: { email: true, name: true, surname: true } },
               specialist: {
                 select: { email: true, name: true, surname: true },
@@ -602,6 +608,7 @@ export class DocuSignWebhookService {
                 contractId: contract.id,
                 vehicleModel: vehicleDetails,
                 finalPrice: Number(contractWithDetails.vehicle_price) || 0,
+                currency: contractWithDetails.process?.negotiation_currency,
               })
               .catch((err) => {
                 this.logger.error('Notification failed (non-critical)', {
