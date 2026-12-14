@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { getCompanyBySlug } from "../../services/companies.service";
 import { useWhitelabel } from "../../store/whitelabelStore";
 import { resolveCompanyLogo } from "../../utils/branding";
+import { getBrandHomeLabel } from "../../utils/roleUtils";
 import Button from "../../components/ui/button";
 
 export default function WhitelabelPage() {
@@ -40,9 +41,14 @@ export default function WhitelabelPage() {
   const content = (
     <>
       {/* A página do escritório é a página inicial do visitante que chega por
-          /i/:slug — a logo volta para ela, como no Header (#293). */}
-      {logo && (
-        <Link to={`/i/${encodeURIComponent(slug ?? company.slug ?? "")}`} aria-label="Ir para o início">
+          /i/:slug — a logo aponta para ela, como no Header (#293). Como o
+          visitante já está aqui, o link é marcado como página atual. */}
+      {logo && slug && (
+        <Link
+          to={`/i/${encodeURIComponent(slug)}`}
+          aria-label={getBrandHomeLabel(company.name)}
+          aria-current="page"
+        >
           <img src={logo} alt={company.name} className="h-20 object-contain" />
         </Link>
       )}

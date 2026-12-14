@@ -37,8 +37,9 @@ describe("WhitelabelPage", () => {
       </MemoryRouter>,
     );
 
-    const link = screen.getByRole("link", { name: "Ir para o início" });
+    const link = screen.getByRole("link", { name: "Ir para o início — AXBR Investimentos" });
     expect(link.getAttribute("href")).toBe("/i/axbr");
+    expect(link.getAttribute("aria-current")).toBe("page");
     expect(screen.getByAltText("AXBR Investimentos")).not.toBeNull();
   });
 });

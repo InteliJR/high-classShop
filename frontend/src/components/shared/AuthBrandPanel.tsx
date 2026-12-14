@@ -3,7 +3,7 @@ import PlatformLogo from "../../assets/logo_brokerage.png";
 import { useAuth } from "../../store/authStateManager";
 import { useWhitelabel } from "../../store/whitelabelStore";
 import { getActiveCompany, resolveCompanyLogo, PLATFORM_NAME } from "../../utils/branding";
-import { getBrandHomeRoute } from "../../utils/roleUtils";
+import { getBrandHomeLabel, getBrandHomeRoute } from "../../utils/roleUtils";
 import { cn } from "../../lib/utils";
 
 // Painel lateral das telas de autenticação: logo da plataforma ou, em
@@ -14,6 +14,7 @@ export default function AuthBrandPanel({ className }: { className?: string }) {
   const company = getActiveCompany(user, whitelabelCompany);
   const logo = resolveCompanyLogo(company) ?? PlatformLogo;
   const brandHomeRoute = getBrandHomeRoute(user?.role, whitelabelCompany?.slug);
+  const brandName = company?.name ?? PLATFORM_NAME;
 
   return (
     <div
@@ -24,12 +25,12 @@ export default function AuthBrandPanel({ className }: { className?: string }) {
     >
       <Link
         to={brandHomeRoute}
-        aria-label="Ir para o início"
+        aria-label={getBrandHomeLabel(brandName)}
         className="block w-full max-w-[220px] sm:max-w-[280px]"
       >
         <img
           src={logo}
-          alt={company?.name ?? PLATFORM_NAME}
+          alt={brandName}
           className="w-full h-auto object-contain"
         />
       </Link>

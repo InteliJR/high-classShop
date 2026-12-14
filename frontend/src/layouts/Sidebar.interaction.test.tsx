@@ -78,7 +78,7 @@ describe("Sidebar mobile interactions", () => {
 
     const dialog = screen.getByRole("dialog", { name: "Menu principal" });
     const brandLink = within(dialog).getByRole("link", {
-      name: "Ir para o início",
+      name: "Ir para o início — AXBR Investimentos",
     });
 
     expect(brandLink.getAttribute("href")).toBe("/i/axbr");

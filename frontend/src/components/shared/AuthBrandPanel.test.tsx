@@ -35,7 +35,7 @@ describe("AuthBrandPanel", () => {
   it("leva a logo da plataforma à página inicial", () => {
     const html = render();
 
-    expect(html).toMatch(/aria-label="Ir para o início"[^>]*href="\/"/);
+    expect(html).toMatch(/aria-label="Ir para o início — BMF Lux Brokerage"[^>]*href="\/"/);
     expect(html).toContain('alt="BMF Lux Brokerage"');
   });
 
@@ -49,7 +49,7 @@ describe("AuthBrandPanel", () => {
 
     const html = render();
 
-    expect(html).toMatch(/aria-label="Ir para o início"[^>]*href="\/i\/axbr"/);
+    expect(html).toMatch(/aria-label="Ir para o início — AXBR Investimentos"[^>]*href="\/i\/axbr"/);
     expect(html).toContain('alt="AXBR Investimentos"');
   });
 });

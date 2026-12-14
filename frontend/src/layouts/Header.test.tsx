@@ -67,7 +67,7 @@ describe("Header mobile", () => {
       </MemoryRouter>,
     );
 
-    expect(html).toMatch(/aria-label="Ir para o início"[^>]*href="\/i\/axbr"/);
+    expect(html).toMatch(/aria-label="Ir para o início — AXBR Investimentos"[^>]*href="\/i\/axbr"/);
     expect(html).toContain('alt="AXBR Investimentos"');
   });
 
@@ -81,7 +81,7 @@ describe("Header mobile", () => {
       </MemoryRouter>,
     );
 
-    expect(html).toMatch(/aria-label="Ir para o início"[^>]*href="\/"/);
+    expect(html).toMatch(/aria-label="Ir para o início — BMF Lux Brokerage"[^>]*href="\/"/);
   });
 
   it("leva a marca de um escritório autenticado ao dashboard", () => {
@@ -104,9 +104,9 @@ describe("Header mobile", () => {
       </MemoryRouter>,
     );
 
-    expect(html).toContain('aria-label="Ir para o início"');
+    expect(html).toContain('aria-label="Ir para o início — AXBR Investimentos"');
     expect(html).toMatch(
-      /aria-label="Ir para o início"[^>]*href="\/office\/dashboard"/,
+      /aria-label="Ir para o início — AXBR Investimentos"[^>]*href="\/office\/dashboard"/,
     );
   });
 });

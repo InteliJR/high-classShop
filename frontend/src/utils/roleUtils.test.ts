@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getBrandHomeRoute } from "./roleUtils";
+import { getBrandHomeLabel, getBrandHomeRoute } from "./roleUtils";
 
 describe("getBrandHomeRoute", () => {
   it("envia visitantes para a página inicial da plataforma", () => {
@@ -25,5 +25,13 @@ describe("getBrandHomeRoute", () => {
     expect(getBrandHomeRoute("SPECIALIST")).toBe("/specialist/dashboard");
     expect(getBrandHomeRoute("ADMIN")).toBe("/admin/dashboard");
     expect(getBrandHomeRoute("OFFICE")).toBe("/office/dashboard");
+  });
+});
+
+describe("getBrandHomeLabel", () => {
+  it("inclui a marca exibida no nome acessível do link", () => {
+    expect(getBrandHomeLabel("AXBR Investimentos")).toBe(
+      "Ir para o início — AXBR Investimentos",
+    );
   });
 });

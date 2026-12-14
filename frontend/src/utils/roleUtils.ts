@@ -21,6 +21,14 @@ export function getRoleBasedRoute(role: UserRole): string {
 }
 
 /**
+ * Accessible name for the logo link: destination plus the brand shown, since
+ * the link's aria-label replaces the image's alt text.
+ */
+export function getBrandHomeLabel(brandName: string): string {
+  return `Ir para o início — ${brandName}`;
+}
+
+/**
  * Returns the destination used when the platform or white-label logo is selected.
  * Visitors go to the home page: the office page (`/i/:slug`) when browsing under
  * an office's brand, otherwise the platform landing (`/`).

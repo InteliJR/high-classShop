@@ -31,8 +31,8 @@ import {
 } from "../lib/navigation";
 import { useAuth } from "../store/authStateManager";
 import { useWhitelabel } from "../store/whitelabelStore";
-import { getActiveCompany, resolveCompanyLogo } from "../utils/branding";
-import { getBrandHomeRoute } from "../utils/roleUtils";
+import { getActiveCompany, resolveCompanyLogo, PLATFORM_NAME } from "../utils/branding";
+import { getBrandHomeLabel, getBrandHomeRoute } from "../utils/roleUtils";
 
 const NAVIGATION_ICONS: Record<NavigationIcon, LucideIcon> = {
   home: Home,
@@ -68,6 +68,7 @@ export default function Sidebar() {
   const company = getActiveCompany(user, whitelabelCompany);
   const brandLogo = resolveCompanyLogo(company) ?? Logo;
   const brandHomeRoute = getBrandHomeRoute(user?.role, whitelabelCompany?.slug);
+  const brandName = company?.name ?? PLATFORM_NAME;
   const isDesktopCollapsed = !isMobile && isSidebarDesktopCollapsed;
   const links = getSidebarLinks(user?.role);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -202,7 +203,7 @@ export default function Sidebar() {
         {!isDesktopCollapsed && (
           <Link
             to={brandHomeRoute}
-            aria-label="Ir para o início"
+            aria-label={getBrandHomeLabel(brandName)}
             onClick={() => {
               if (isMobile) setSidebarCollapsed(false);
             }}
@@ -210,7 +211,7 @@ export default function Sidebar() {
           >
             <img
               src={brandLogo}
-              alt={company?.name ?? "BMF Lux Brokerage"}
+              alt={brandName}
               className="max-h-24 w-auto object-contain"
             />
           </Link>
