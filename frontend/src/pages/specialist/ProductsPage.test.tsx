@@ -8,7 +8,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ProductsPage from "./ProductsPage";
 import {
@@ -17,6 +23,7 @@ import {
 } from "../../services/admin-specialist-journey.service";
 import type { PaginationMeta } from "../../types/types";
 import { deleteBoat } from "../../services/boats.service";
+import { productsListRoute } from "../../lib/products-list-return";
 
 const authState: { user: Record<string, unknown> | null } = { user: null };
 
@@ -70,10 +77,40 @@ function pageResult(
   };
 }
 
-function renderPage() {
+// Substitui o ProductForm: volta para a lista como ele faz ao salvar/cancelar.
+function EditStub() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        navigate(productsListRoute("/specialist/products", location.state))
+      }
+    >
+      Salvar edição
+    </button>
+  );
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <span data-testid="rota-atual">{location.pathname + location.search}</span>
+  );
+}
+
+function renderPage(initialEntry = "/specialist/products") {
   const utils = render(
-    <MemoryRouter>
-      <ProductsPage />
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="/specialist/products" element={<ProductsPage />} />
+        <Route
+          path="/specialist/products/edit/:productType/:id"
+          element={<EditStub />}
+        />
+      </Routes>
+      <LocationProbe />
     </MemoryRouter>,
   );
   return {
@@ -249,6 +286,89 @@ describe("ProductsPage (especialista)", () => {
     expect(screen.queryByText("Azimut Flybridge 68")).toBeNull();
     expect(screen.getAllByText("Azimut S7")).toHaveLength(2);
     expect(screen.queryByText("Inativo")).toBeNull();
+  });
+
+  it("restaura página e busca a partir da URL", async () => {
+    getProducts.mockResolvedValueOnce(
+      pageResult([boat("b41", "Magellano 60")], {
+        current_page: 3,
+        total: 45,
+        total_pages: 3,
+      }),
+    );
+
+    renderPage("/specialist/products?page=3&q=magellano");
+
+    expect(await screen.findAllByText("Azimut Magellano 60")).toHaveLength(2);
+    expect(getProducts).toHaveBeenCalledTimes(1);
+    expect(getProducts).toHaveBeenCalledWith("BOAT", 3, 20, "magellano");
+    expect(
+      (screen.getByLabelText("Buscar produtos") as HTMLInputElement).value,
+    ).toBe("magellano");
+    expect(screen.getByText(/Página/).textContent).toContain("3 de 3");
+  });
+
+  it("volta da edição para a mesma página e busca", async () => {
+    getProducts.mockImplementation(async (_type, page, _perPage, search) =>
+      pageResult([boat(`b${page}`, `Modelo ${search || "todos"} p${page}`)], {
+        current_page: page,
+        total: 45,
+        total_pages: 3,
+      }),
+    );
+
+    const { setSearch } = renderPage();
+    await screen.findAllByText("Azimut Modelo todos p1");
+
+    setSearch("azimut");
+    await screen.findAllByText("Azimut Modelo azimut p1");
+    fireEvent.click(screen.getByTitle("Próxima"));
+    await screen.findAllByText("Azimut Modelo azimut p2");
+    fireEvent.click(screen.getByTitle("Próxima"));
+    await screen.findAllByText("Azimut Modelo azimut p3");
+    expect(screen.getByTestId("rota-atual").textContent).toBe(
+      "/specialist/products?q=azimut&page=3",
+    );
+
+    fireEvent.click(
+      screen.getAllByRole("button", {
+        name: "Editar Azimut Modelo azimut p3",
+      })[0],
+    );
+    fireEvent.click(await screen.findByText("Salvar edição"));
+
+    expect(await screen.findAllByText("Azimut Modelo azimut p3")).toHaveLength(
+      2,
+    );
+    expect(screen.getByTestId("rota-atual").textContent).toBe(
+      "/specialist/products?q=azimut&page=3",
+    );
+    expect(getProducts).toHaveBeenLastCalledWith("BOAT", 3, 20, "azimut");
+    expect(
+      (screen.getByLabelText("Buscar produtos") as HTMLInputElement).value,
+    ).toBe("azimut");
+  });
+
+  it("vai para a última página quando a da URL não existe mais", async () => {
+    getProducts
+      .mockResolvedValueOnce(
+        pageResult([], { current_page: 9, total: 45, total_pages: 3 }),
+      )
+      .mockResolvedValueOnce(
+        pageResult([boat("b41", "Magellano 60")], {
+          current_page: 3,
+          total: 45,
+          total_pages: 3,
+        }),
+      );
+
+    renderPage("/specialist/products?page=9");
+
+    expect(await screen.findAllByText("Azimut Magellano 60")).toHaveLength(2);
+    expect(getProducts).toHaveBeenLastCalledWith("BOAT", 3, 20, "");
+    expect(screen.getByTestId("rota-atual").textContent).toBe(
+      "/specialist/products?page=3",
+    );
   });
 
   it("bloqueia a paginação enquanto a busca digitada ainda não foi aplicada", async () => {
