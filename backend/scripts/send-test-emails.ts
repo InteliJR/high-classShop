@@ -110,7 +110,10 @@ function instrumentSesClient(
 ) {
   const realClient = (ses as any).sesClient;
   const wrapper = {
-    send: async (command: { input: SendEmailCommandInput }) => {
+    send: async (
+      command: { input: SendEmailCommandInput },
+      options?: { abortSignal?: AbortSignal },
+    ) => {
       const input = command.input;
       const base = {
         source: input.Source,
@@ -125,7 +128,7 @@ function instrumentSesClient(
         return { MessageId: messageId };
       }
       try {
-        const result = await realClient.send(command);
+        const result = await realClient.send(command, options);
         record({ ...base, ok: true, messageId: result.MessageId });
         return result;
       } catch (error) {

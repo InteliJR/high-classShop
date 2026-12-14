@@ -6,7 +6,12 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
+import {
+  SESClient,
+  SendEmailCommand,
+  SendEmailCommandInput,
+  SendEmailCommandOutput,
+} from '@aws-sdk/client-ses';
 import { validateEmail } from '../shared/email-validator';
 import {
   EMAIL_FOOTER_TEXT,
@@ -15,6 +20,14 @@ import {
 } from './invite-email.layout';
 import { getFrontendUrl } from '../shared/utils/frontend-url';
 import { resolveEmailFrom, resolveSesRegion } from './email-sender.config';
+import {
+  isRetryableSesError,
+  sanitizeSubject,
+  SesTimeoutError,
+  withAbortTimeout,
+} from './ses-errors';
+
+type SendResult = { success: boolean; messageId?: string; error?: string };
 
 interface ReferralPayload {
   consultantId: string;
@@ -28,20 +41,87 @@ export class SesService {
   private readonly fromEmail: string;
   private readonly frontendUrl: string;
 
+  private static readonly MAX_ATTEMPTS = 3;
+  private static readonly RETRY_DELAYS_MS = [1000, 2000];
+  private static readonly SEND_TIMEOUT_MS = 5000;
+
   constructor(
     private readonly configService: ConfigService,
     private readonly jwtService: JwtService,
   ) {
     this.sesClient = new SESClient({
       region: resolveSesRegion(this.configService),
+      // SES_ACCESS_KEY_ID/SES_SECRET_ACCESS_KEY permitem credenciais próprias
+      // do SES quando AWS_* aponta para um storage S3-compatível (ex.: R2),
+      // cujas chaves não valem no SES. Sem elas, mantém AWS_*.
       credentials: {
-        accessKeyId: this.configService.getOrThrow('AWS_ACCESS_KEY_ID'),
-        secretAccessKey: this.configService.getOrThrow('AWS_SECRET_ACCESS_KEY'),
+        accessKeyId:
+          this.configService.get<string>('SES_ACCESS_KEY_ID') ||
+          this.configService.getOrThrow<string>('AWS_ACCESS_KEY_ID'),
+        secretAccessKey:
+          this.configService.get<string>('SES_SECRET_ACCESS_KEY') ||
+          this.configService.getOrThrow<string>('AWS_SECRET_ACCESS_KEY'),
       },
     });
 
     this.fromEmail = resolveEmailFrom(this.configService);
     this.frontendUrl = getFrontendUrl();
+  }
+
+  /** Client SES compartilhado (usado pelo NotificationService). */
+  getClient(): SESClient {
+    return this.sesClient;
+  }
+
+  /**
+   * Envia com timeout (abortável) e retry com backoff apenas para erros
+   * transitórios (throttling, 5xx, rede). Erros permanentes falham na hora.
+   * Importante para os jobs de convite em lote, que rodam perto do limite
+   * de envios/segundo da conta.
+   */
+  private async sendWithRetry(
+    input: SendEmailCommandInput,
+  ): Promise<SendEmailCommandOutput> {
+    if (input.Message?.Subject?.Data) {
+      input.Message.Subject.Data = sanitizeSubject(input.Message.Subject.Data);
+    }
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= SesService.MAX_ATTEMPTS; attempt++) {
+      try {
+        return await withAbortTimeout(
+          (abortSignal) =>
+            this.sesClient.send(new SendEmailCommand(input), { abortSignal }),
+          SesService.SEND_TIMEOUT_MS,
+        );
+      } catch (error) {
+        lastError = error;
+        // Timeout não é repetido: o SES pode já ter aceitado o envio, e o
+        // convite chegaria duplicado.
+        if (
+          !isRetryableSesError(error) ||
+          error instanceof SesTimeoutError ||
+          attempt === SesService.MAX_ATTEMPTS
+        ) {
+          break;
+        }
+        await this.delay(SesService.RETRY_DELAYS_MS[attempt - 1]);
+      }
+    }
+    throw lastError;
+  }
+
+  private delay(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** Valida o destinatário antes de gastar envio no SES (evita bounce). */
+  private invalidRecipient(recipientEmail: string): SendResult | null {
+    const result = validateEmail(recipientEmail);
+    if (result.isValid) return null;
+    this.logger.warn(
+      `Email validation failed for ${recipientEmail}: ${result.error}`,
+    );
+    return { success: false, error: result.error ?? 'E-mail inválido' };
   }
 
   /**
@@ -126,8 +206,7 @@ export class SesService {
         },
       };
 
-      const command = new SendEmailCommand(emailParams);
-      const response = await this.sesClient.send(command);
+      const response = await this.sendWithRetry(emailParams);
 
       this.logger.log(
         `Registration email sent to ${recipientEmail} from consultant ${consultantId}`,
@@ -214,6 +293,9 @@ ${EMAIL_FOOTER_TEXT}
     inviteLink: string,
     companyName: string,
   ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    const invalid = this.invalidRecipient(recipientEmail);
+    if (invalid) return invalid;
+
     try {
       const emailParams = {
         Source: this.fromEmail,
@@ -246,8 +328,7 @@ ${EMAIL_FOOTER_TEXT}
         },
       };
 
-      const command = new SendEmailCommand(emailParams);
-      const response = await this.sesClient.send(command);
+      const response = await this.sendWithRetry(emailParams);
       this.logger.log(`Consultant invite email sent to ${recipientEmail}`);
       return { success: true, messageId: response.MessageId };
     } catch (error) {
@@ -270,6 +351,9 @@ ${EMAIL_FOOTER_TEXT}
     inviteLink: string,
     companyName: string,
   ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    const invalid = this.invalidRecipient(recipientEmail);
+    if (invalid) return invalid;
+
     try {
       const htmlBody = renderInviteEmailHtml({
         title: 'Você foi convidado(a) como Gerente de Escritório',
@@ -302,8 +386,7 @@ ${EMAIL_FOOTER_TEXT}
         },
       };
 
-      const command = new SendEmailCommand(emailParams);
-      const response = await this.sesClient.send(command);
+      const response = await this.sendWithRetry(emailParams);
       this.logger.log(`Office invite email sent to ${recipientEmail}`);
       return { success: true, messageId: response.MessageId };
     } catch (error) {
@@ -326,6 +409,9 @@ ${EMAIL_FOOTER_TEXT}
     inviteLink: string,
     speciality: 'CAR' | 'BOAT' | 'AIRCRAFT',
   ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    const invalid = this.invalidRecipient(recipientEmail);
+    if (invalid) return invalid;
+
     try {
       const specialityLabels: Record<string, string> = {
         CAR: 'Carros',
@@ -365,8 +451,7 @@ ${EMAIL_FOOTER_TEXT}
         },
       };
 
-      const command = new SendEmailCommand(emailParams);
-      const response = await this.sesClient.send(command);
+      const response = await this.sendWithRetry(emailParams);
       this.logger.log(`Specialist invite email sent to ${recipientEmail}`);
       return { success: true, messageId: response.MessageId };
     } catch (error) {
