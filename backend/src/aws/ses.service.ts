@@ -23,6 +23,7 @@ import { resolveEmailFrom, resolveSesRegion } from './email-sender.config';
 import {
   isRetryableSesError,
   sanitizeSubject,
+  SesTimeoutError,
   withAbortTimeout,
 } from './ses-errors';
 
@@ -94,8 +95,11 @@ export class SesService {
         );
       } catch (error) {
         lastError = error;
+        // Timeout não é repetido: o SES pode já ter aceitado o envio, e o
+        // convite chegaria duplicado.
         if (
           !isRetryableSesError(error) ||
+          error instanceof SesTimeoutError ||
           attempt === SesService.MAX_ATTEMPTS
         ) {
           break;

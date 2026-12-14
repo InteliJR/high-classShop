@@ -149,7 +149,7 @@ export class NotificationService {
     subject: string,
     htmlBody: string,
     textBody: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const correlationId = randomUUID();
 
     try {
@@ -161,7 +161,7 @@ export class NotificationService {
           recipient: recipientEmail,
           reason: validationResult.error,
         });
-        return;
+        return false;
       }
 
       // LAYER 1: Circuit Breaker Check
@@ -173,7 +173,7 @@ export class NotificationService {
           failureCount: this.failureCount,
           threshold: this.CIRCUIT_BREAKER_THRESHOLD,
         });
-        return;
+        return false;
       }
 
       // LAYER 2 & 3: Retry with Timeout
@@ -219,7 +219,7 @@ export class NotificationService {
             timestamp: new Date().toISOString(),
           });
 
-          return; // Exit on success
+          return true; // Exit on success
         } catch (error) {
           lastError = error as Error;
 
@@ -240,7 +240,7 @@ export class NotificationService {
               finalError: lastError.message,
               circuitBreakerState: `${this.failureCount}/${this.CIRCUIT_BREAKER_THRESHOLD}`,
             });
-            return;
+            return false;
           }
 
           // Log retry (except on last attempt)
@@ -271,6 +271,7 @@ export class NotificationService {
         circuitBreakerState: `${this.failureCount}/${this.CIRCUIT_BREAKER_THRESHOLD}`,
         timestamp: new Date().toISOString(),
       });
+      return false;
     } catch (error) {
       // Catch unexpected errors (should never happen)
       this.logger.error(` Unexpected error in sendEmailSafely`, {
@@ -278,6 +279,7 @@ export class NotificationService {
         type,
         error: error instanceof Error ? error.message : String(error),
       });
+      return false;
     }
   }
 
@@ -541,7 +543,7 @@ ${EMAIL_FOOTER_TEXT}
    * kill switch de notificações; sem este e-mail o usuário fica trancado fora
    * da conta e o endpoint forgot-password responde sucesso mesmo assim.
    */
-  async sendPasswordResetEmail(data: PasswordResetEmailDto): Promise<void> {
+  async sendPasswordResetEmail(data: PasswordResetEmailDto): Promise<boolean> {
     if (!this.notificationsEnabled) {
       this.logger.warn(
         'NOTIFICATIONS_ENABLED=false, mas o e-mail de recuperação de senha é transacional e será enviado mesmo assim',
@@ -607,7 +609,7 @@ Se você não solicitou essa alteração, ignore este email.
 ${EMAIL_FOOTER_TEXT}
     `.trim();
 
-    await this.sendEmailSafely(
+    return this.sendEmailSafely(
       'PASSWORD_RESET',
       data.email,
       subject,

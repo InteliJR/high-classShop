@@ -146,7 +146,28 @@ describe('Auditoria SES — NotificationService.sendEmailSafely', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('erro permanente por destinatário não derruba o envio para todos (breaker)', async () => {
+  it('erro permanente da mensagem não derruba o envio para todos (breaker)', async () => {
+    const send = jest
+      .fn()
+      .mockRejectedValue(sesError('InvalidParameterValue', 'Illegal address'));
+    const service = makeNotification(send);
+    for (let i = 0; i < 5; i++) {
+      await service.sendWelcomeEmail({
+        email: VALID,
+        name: 'A',
+        role: 'CUSTOMER',
+      });
+    }
+    send.mockReset().mockResolvedValue({ MessageId: 'ok' });
+    await service.sendWelcomeEmail({
+      email: 'outro@gmail.com',
+      name: 'B',
+      role: 'CUSTOMER',
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('MessageRejected (remetente sem verificação) abre o breaker', async () => {
     const send = jest
       .fn()
       .mockRejectedValue(
@@ -166,7 +187,7 @@ describe('Auditoria SES — NotificationService.sendEmailSafely', () => {
       name: 'B',
       role: 'CUSTOMER',
     });
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('limpa o timer de timeout após envio bem-sucedido', async () => {
@@ -357,6 +378,18 @@ describe('Auditoria SES — SesService (convites)', () => {
     const r = await ses.sendSpecialistInviteEmail(VALID, 'https://l', 'CAR');
     expect(r.success).toBe(false);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('não faz retry em timeout (o SES pode já ter aceitado o envio)', async () => {
+    jest.useFakeTimers();
+    send.mockImplementation(() => new Promise(() => {}));
+    const result = ses.sendConsultantInviteEmail(VALID, 'https://l', 'Esc');
+    await jest.advanceTimersByTimeAsync(60_000);
+    await expect(result).resolves.toEqual(
+      expect.objectContaining({ success: false }),
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
   });
 
   it('remove quebras de linha do assunto (header injection)', async () => {

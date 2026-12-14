@@ -444,7 +444,7 @@ export class AuthService {
       user.password_hash,
     );
 
-    this.queuePasswordResetEmail({
+    this.queuePasswordResetEmail(user.id, {
       email: user.email,
       name: [user.name, user.surname].filter(Boolean).join(' '),
       resetToken: token,
@@ -473,10 +473,15 @@ export class AuthService {
     }
 
     const passwordHash = await bcrypt.hash(dto.new_password, 10);
-    await this.prismaService.user.update({
-      where: { id: user.id },
+    // Grava só se a senha ainda é a que gerou o token: com duas requisições
+    // simultâneas usando o mesmo link, só a primeira troca a senha.
+    const { count } = await this.prismaService.user.updateMany({
+      where: { id: user.id, password_hash: user.password_hash },
       data: { password_hash: passwordHash },
     });
+    if (count !== 1) {
+      throw new UnauthorizedException('Link já utilizado ou expirado');
+    }
 
     await this.prismaService.refreshToken.deleteMany({
       where: { user_id: user.id },
@@ -739,14 +744,24 @@ export class AuthService {
     });
   }
 
-  private queuePasswordResetEmail(data: {
-    email: string;
-    name: string;
-    resetToken: string;
-    expiresInMinutes: number;
-  }): void {
+  private queuePasswordResetEmail(
+    userId: string,
+    data: {
+      email: string;
+      name: string;
+      resetToken: string;
+      expiresInMinutes: number;
+    },
+  ): void {
     setImmediate(() => {
-      this.notificationService.sendPasswordResetEmail(data).catch(() => {});
+      this.notificationService
+        .sendPasswordResetEmail(data)
+        .catch(() => false)
+        .then((sent) => {
+          // Se o e-mail não saiu (circuit breaker, erro do SES), libera o
+          // cooldown para a pessoa poder pedir de novo na hora.
+          if (!sent) this.passwordResetRequests.delete(userId);
+        });
     });
   }
 

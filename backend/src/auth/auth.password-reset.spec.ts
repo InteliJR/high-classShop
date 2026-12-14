@@ -39,9 +39,15 @@ describe('AuthService — recuperação de senha', () => {
       user: {
         findFirst: jest.fn(async () => user),
         findUnique: jest.fn(async () => user),
-        update: jest.fn(async ({ data }) => {
+        // Simula o WHERE do banco: só grava se o hash ainda é o esperado.
+        updateMany: jest.fn(async ({ where, data }) => {
+          if (
+            where.id !== user.id ||
+            where.password_hash !== user.password_hash
+          )
+            return { count: 0 };
           user = { ...user, ...data };
-          return user;
+          return { count: 1 };
         }),
       },
       refreshToken: { deleteMany: jest.fn() },
@@ -51,9 +57,11 @@ describe('AuthService — recuperação de senha', () => {
     (svc as any).queuePasswordResetEmail = queued;
   });
 
+  afterEach(() => jest.restoreAllMocks());
+
   async function requestToken(): Promise<string> {
     await svc.forgotPassword({ email: user.email });
-    return queued.mock.calls[queued.mock.calls.length - 1][0].resetToken;
+    return queued.mock.calls[queued.mock.calls.length - 1][1].resetToken;
   }
 
   it('gera token e redefine a senha', async () => {
@@ -108,7 +116,57 @@ describe('AuthService — recuperação de senha', () => {
     now.mockReturnValue(1_000_000 + 61_000);
     await svc.forgotPassword({ email: user.email });
     expect(queued).toHaveBeenCalledTimes(2);
-    now.mockRestore();
+  });
+
+  it('duas requisições simultâneas com o mesmo link: só uma troca a senha', async () => {
+    const token = await requestToken();
+    const reset = (password: string) =>
+      svc.resetPassword({
+        token,
+        new_password: password,
+        confirm_password: password,
+      });
+    const results = await Promise.allSettled([
+      reset('nova123'),
+      reset('outra123'),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.find(
+      (r) => r.status === 'rejected',
+    ) as PromiseRejectedResult;
+    expect(rejected.reason).toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('libera o cooldown quando o e-mail não sai', async () => {
+    const send = jest.fn(async () => false);
+    const real = new AuthService(
+      prisma,
+      new JwtService({}),
+      { sendPasswordResetEmail: send } as any,
+      {} as any,
+    );
+    await real.forgotPassword({ email: user.email });
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    await real.forgotPassword({ email: user.email });
+    await new Promise((r) => setImmediate(r));
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('mantém o cooldown quando o e-mail sai', async () => {
+    const send = jest.fn(async () => true);
+    const real = new AuthService(
+      prisma,
+      new JwtService({}),
+      { sendPasswordResetEmail: send } as any,
+      {} as any,
+    );
+    await real.forgotPassword({ email: user.email });
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    await real.forgotPassword({ email: user.email });
+    await new Promise((r) => setImmediate(r));
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('e-mail inexistente não enfileira nada', async () => {
