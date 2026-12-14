@@ -67,7 +67,7 @@ export default function Sidebar() {
   const whitelabelCompany = useWhitelabel((state) => state.company);
   const company = getActiveCompany(user, whitelabelCompany);
   const brandLogo = resolveCompanyLogo(company) ?? Logo;
-  const brandHomeRoute = getBrandHomeRoute(user?.role);
+  const brandHomeRoute = getBrandHomeRoute(user?.role, whitelabelCompany?.slug);
   const isDesktopCollapsed = !isMobile && isSidebarDesktopCollapsed;
   const links = getSidebarLinks(user?.role);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -202,7 +202,7 @@ export default function Sidebar() {
         {!isDesktopCollapsed && (
           <Link
             to={brandHomeRoute}
-            aria-label={user ? "Ir para o início" : "Ir para o catálogo de carros"}
+            aria-label="Ir para o início"
             onClick={() => {
               if (isMobile) setSidebarCollapsed(false);
             }}

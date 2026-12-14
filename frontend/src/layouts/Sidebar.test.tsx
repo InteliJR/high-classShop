@@ -41,6 +41,12 @@ function renderSidebar(isOpen = true) {
 }
 
 describe("Sidebar", () => {
+  it("leva a logo do visitante sem escritório à página inicial", () => {
+    const html = renderSidebar();
+
+    expect(html).toMatch(/aria-label="Ir para o início"[^>]*href="\/"/);
+  });
+
   beforeEach(() => {
     state.user = null;
     state.whitelabelCompany = null;
@@ -51,16 +57,14 @@ describe("Sidebar", () => {
     state.whitelabelCompany = {
       id: "company-1",
       name: "AXBR Investimentos",
+      slug: "axbr",
       logoUrl: "https://cdn.example.com/axbr.png",
     };
 
     const html = renderSidebar();
 
     expect(html).toContain('src="https://cdn.example.com/axbr.png"');
-    expect(html).toContain('aria-label="Ir para o catálogo de carros"');
-    expect(html).toMatch(
-      /aria-label="Ir para o catálogo de carros"[^>]*href="\/catalog\/cars"/,
-    );
+    expect(html).toMatch(/aria-label="Ir para o início"[^>]*href="\/i\/axbr"/);
     expect(html).toContain('href="/catalog/cars"');
     expect(html).toContain('href="/catalog/boats"');
     expect(html).toContain('href="/catalog/aircrafts"');

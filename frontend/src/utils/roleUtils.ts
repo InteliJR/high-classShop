@@ -22,7 +22,13 @@ export function getRoleBasedRoute(role: UserRole): string {
 
 /**
  * Returns the destination used when the platform or white-label logo is selected.
+ * Visitors go to the home page: the office page (`/i/:slug`) when browsing under
+ * an office's brand, otherwise the platform landing (`/`).
  */
-export function getBrandHomeRoute(role: UserRole | null | undefined): string {
-  return role == null ? "/catalog/cars" : getRoleBasedRoute(role);
+export function getBrandHomeRoute(
+  role: UserRole | null | undefined,
+  whitelabelSlug?: string | null,
+): string {
+  if (role != null) return getRoleBasedRoute(role);
+  return whitelabelSlug ? `/i/${encodeURIComponent(whitelabelSlug)}` : "/";
 }

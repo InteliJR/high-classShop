@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { getCompanyBySlug } from "../../services/companies.service";
 import { useWhitelabel } from "../../store/whitelabelStore";
 import { resolveCompanyLogo } from "../../utils/branding";
@@ -39,7 +39,13 @@ export default function WhitelabelPage() {
 
   const content = (
     <>
-      {logo && <img src={logo} alt={company.name} className="h-20 object-contain" />}
+      {/* A página do escritório é a página inicial do visitante que chega por
+          /i/:slug — a logo volta para ela, como no Header (#293). */}
+      {logo && (
+        <Link to={`/i/${encodeURIComponent(slug ?? company.slug ?? "")}`} aria-label="Ir para o início">
+          <img src={logo} alt={company.name} className="h-20 object-contain" />
+        </Link>
+      )}
       <h1 className="text-2xl font-semibold">{company.name}</h1>
       <p className="opacity-80 max-w-md text-center">
         Explore nosso catálogo exclusivo e crie sua conta com nosso escritório.

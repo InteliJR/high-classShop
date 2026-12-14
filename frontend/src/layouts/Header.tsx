@@ -19,7 +19,7 @@ export default function Header() {
   const whitelabelCompany = useWhitelabel((s) => s.company);
   const company = getActiveCompany(user, whitelabelCompany);
   const brandLogo = resolveCompanyLogo(company) ?? Logo;
-  const brandHomeRoute = getBrandHomeRoute(user?.role);
+  const brandHomeRoute = getBrandHomeRoute(user?.role, whitelabelCompany?.slug);
 
   useEffect(() => {
     if (!isMobile && isSidebarCollapsed) {
@@ -110,7 +110,7 @@ export default function Header() {
             <Link
               to={brandHomeRoute}
               className="cursor-pointer"
-              aria-label="Ir para o catálogo de carros"
+              aria-label="Ir para o início"
             >
               <img
                 src={brandLogo}
