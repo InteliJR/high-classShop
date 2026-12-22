@@ -47,6 +47,27 @@ describe("admin specialist journey context", () => {
     ).toBeUndefined();
   });
 
+  it("não sobrescreve o especialista escolhido pela própria chamada", () => {
+    expect(
+      attachAdminSpecialistTarget(
+        { url: "/cars/c1", params: { target_specialist_id: "dono" } } as any,
+        "ADMIN",
+        "specialist-1",
+      ).params,
+    ).toEqual({ target_specialist_id: "dono" });
+    // Lista geral: chave presente com undefined, que o axios não envia.
+    expect(
+      attachAdminSpecialistTarget(
+        {
+          url: "/cars/admin/all",
+          params: { page: 1, target_specialist_id: undefined },
+        } as any,
+        "ADMIN",
+        "specialist-1",
+      ).params,
+    ).toEqual({ page: 1, target_specialist_id: undefined });
+  });
+
   it("keeps every operational route inside the admin workspace", () => {
     expect(adminJourneyRoute("negotiation", "p1")).toBe(
       "/admin/journey/processes/p1/negotiation",

@@ -25,3 +25,13 @@ export function buildProductSearchConditions(
   }
   return conditions;
 }
+
+/**
+ * Situação pedida na gestão de produtos (`?status=`): `active` e `inactive`
+ * filtram; qualquer outro valor (ou ausência) traz ativos e inativos.
+ */
+export function parseProductStatus(status: unknown): boolean | undefined {
+  if (status === 'active') return true;
+  if (status === 'inactive') return false;
+  return undefined;
+}

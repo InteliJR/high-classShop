@@ -74,11 +74,14 @@ export default function ProductForm({
   const location = useLocation();
   const user = useAuth((state) => state.user);
   const adminJourney = useAdminSpecialistJourney();
-  // Volta para a lista na mesma página/busca de onde o formulário foi aberto.
-  const productsListPath = productsListRoute(
-    adminJourney ? adminJourneyRoute("products") : "/specialist/products",
-    location.state,
-  );
+  // Volta para quem abriu o formulário: a lista geral do admin (returnTo) ou a
+  // lista da jornada/do especialista, na mesma página e busca.
+  const productsListPath =
+    adminJourney?.returnTo ??
+    productsListRoute(
+      adminJourney ? adminJourneyRoute("products") : "/specialist/products",
+      location.state,
+    );
   const userSpeciality = (adminJourney?.specialist.speciality ??
     user?.speciality) as SpecialityType;
   const userRole = user?.role as UserRole;

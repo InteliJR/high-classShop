@@ -4,6 +4,8 @@ import type { Specialist } from "../services/specialists.service";
 export type AdminSpecialistJourneyValue = {
   specialist: Specialist;
   targetSpecialistId: string;
+  // Para onde o formulário de produto volta (padrão: catálogo da jornada).
+  returnTo?: string;
 };
 
 const AdminSpecialistJourneyContext =

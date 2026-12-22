@@ -2,7 +2,7 @@ import axios from "axios";
 import { useAuth } from "../store/authStateManager";
 import {
   attachAdminSpecialistTarget,
-  readAdminSpecialistTarget,
+  readAdminSpecialistRequestTarget,
 } from "../lib/admin-specialist-journey";
 
 // Instanciar a origem das rquisições para a api
@@ -24,7 +24,7 @@ api.interceptors.request.use((config) => {
   return attachAdminSpecialistTarget(
     config,
     auth.user?.role,
-    readAdminSpecialistTarget(),
+    readAdminSpecialistRequestTarget(),
   );
 });
 

@@ -158,4 +158,25 @@ describe("ProductForm — volta para a lista", () => {
       "/admin/journey/products",
     );
   });
+
+  it("aberto pela lista geral do admin, cancelar volta para ela com os filtros", () => {
+    const returnTo = "/admin/products?type=CAR&status=inactive&page=2";
+    renderForm(
+      <AdminSpecialistJourneyProvider
+        value={{
+          specialist: { id: "specialist-1", speciality: "CAR" } as never,
+          targetSpecialistId: "specialist-1",
+          returnTo,
+        }}
+      >
+        <ProductForm mode="create" productType="CAR" />
+      </AdminSpecialistJourneyProvider>,
+      undefined,
+      "/admin/products",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    expect(screen.getByTestId("lista").textContent).toBe(returnTo);
+  });
 });
