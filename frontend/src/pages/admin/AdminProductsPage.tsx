@@ -58,6 +58,9 @@ export default function AdminProductsPage() {
       { replace: true },
     );
 
+  // A busca também muda pela URL (ex.: clicar em "Produtos" no menu).
+  useEffect(() => setSearchInput(search), [search]);
+
   useEffect(() => {
     void getSpecialists()
       .then(setSpecialists)
@@ -231,7 +234,7 @@ export default function AdminProductsPage() {
                       {product.is_active ? (
                         <button
                           className="text-status-bad underline disabled:no-underline disabled:opacity-40"
-                          disabled={blocked}
+                          disabled={!product.specialist_id}
                           onClick={() => void setActive(product, false)}
                         >
                           Desativar
@@ -248,7 +251,9 @@ export default function AdminProductsPage() {
                       {blocked && (
                         <p className="mt-1 text-xs text-muted">
                           {product.owner_block ?? "Produto sem especialista responsável."}{" "}
-                          Transfira o produto para editar, desativar ou reativar.
+                          {product.specialist_id
+                            ? "Transfira o produto para editar ou reativar."
+                            : "Transfira o produto para editar, desativar ou reativar."}
                         </p>
                       )}
                     </td>

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import AdminProductsPage from "./AdminProductsPage";
 import {
   getAdminSpecialistProducts,
@@ -45,6 +45,7 @@ function EditStub() {
 function renderAt(url: string) {
   return render(
     <MemoryRouter initialEntries={[url]}>
+      <Link to="/admin/products">Produtos (menu)</Link>
       <Routes>
         <Route path="/admin/products" element={<AdminProductsPage />} />
         <Route path="/admin/products/edit/:type/:id" element={<EditStub />} />
@@ -109,6 +110,45 @@ describe("AdminProductsPage", () => {
     expect((screen.getByRole("button", { name: "Editar" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Reativar" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Transferir" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("desativa o produto ativo mesmo com o dono bloqueado", async () => {
+    vi.mocked(getAdminSpecialistProducts).mockResolvedValue({
+      products: [
+        product("911", { is_active: true, owner_block: "O especialista está inativo." }),
+      ],
+      pagination: pagination(1),
+    });
+    renderAt("/admin/products");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Desativar" }));
+
+    await waitFor(() =>
+      expect(setAdminProductActive).toHaveBeenCalledWith("CAR", "911", false, "spec-1"),
+    );
+  });
+
+  it("sem especialista responsável, só a transferência fica disponível", async () => {
+    vi.mocked(getAdminSpecialistProducts).mockResolvedValue({
+      products: [
+        product("911", { is_active: true, specialist_id: null, specialist: null }),
+      ],
+      pagination: pagination(1),
+    });
+    renderAt("/admin/products");
+
+    expect(await screen.findByText(/para editar, desativar ou reativar/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Desativar" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Transferir" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("limpa o campo de busca quando o menu tira a busca da URL", async () => {
+    renderAt("/admin/products?search=bmw");
+    expect(await screen.findByDisplayValue("bmw")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Produtos (menu)"));
+
+    await waitFor(() => expect(screen.queryByDisplayValue("bmw")).toBeNull());
   });
 
   it("edita sem trocar o especialista da jornada e volta com os filtros", async () => {

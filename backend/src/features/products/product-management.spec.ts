@@ -198,4 +198,29 @@ describe.each(TYPES)('Gestão de produtos — $type', (t) => {
       tx,
     );
   });
+
+  it('desativa mesmo com o dono bloqueado, mas confere a quem o produto pertence', async () => {
+    const service = {
+      findOne: jest
+        .fn()
+        .mockResolvedValue({ id: 'p-1', specialist_id: 'spec-1' }),
+      remove: jest.fn().mockResolvedValue({ ok: true }),
+    };
+    const { controller, actorContext, audit, tx } = mkController(service);
+
+    await controller.remove('p-1', admin, 'spec-1');
+
+    expect(actorContext.resolve).toHaveBeenCalledWith(admin, 'spec-1', t.type, {
+      allowBlockedOwner: true,
+    });
+    expect(actorContext.assertResourceSpecialist).toHaveBeenCalledWith(
+      { specialistId: 'spec-1' },
+      'spec-1',
+    );
+    expect(service.remove).toHaveBeenCalledWith('p-1', tx);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'PRODUCT_DEACTIVATE' }),
+      tx,
+    );
+  });
 });

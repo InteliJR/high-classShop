@@ -76,6 +76,9 @@ export class ActorContextService {
     actor: Pick<UserEntity, 'id' | 'role' | 'is_active' | 'speciality' | 'name' | 'surname'>,
     targetSpecialistId?: string,
     requiredSpeciality?: ProductType,
+    // Só para desativar produto: o admin precisa conseguir tirar do catálogo o
+    // produto de um dono excluído, inativo ou que mudou de papel/especialidade.
+    { allowBlockedOwner = false }: { allowBlockedOwner?: boolean } = {},
   ): Promise<ActorContext> {
     if (actor.role === UserRole.SPECIALIST) {
       if (targetSpecialistId && targetSpecialistId !== actor.id) {
@@ -136,7 +139,9 @@ export class ActorContextService {
       },
     });
     const block = representationBlock(specialist, requiredSpeciality);
-    if (block || !specialist) throw new ForbiddenException(block);
+    if (!specialist || (block && !allowBlockedOwner)) {
+      throw new ForbiddenException(block);
+    }
 
     return {
       actorId: actor.id,

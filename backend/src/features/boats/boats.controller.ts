@@ -343,6 +343,7 @@ export class BoatsController {
       user,
       targetSpecialistId,
       ProductType.BOAT,
+      { allowBlockedOwner: true },
     );
     const existing = await this.boatsService.findOne(id);
     this.actorContextService.assertResourceSpecialist(
@@ -364,8 +365,8 @@ export class BoatsController {
     });
   }
 
-  // Devolve ao catálogo um produto desativado. Mesmo controle de acesso
-  // da desativação: o especialista dono ou o admin em nome dele.
+  // Devolve ao catálogo um produto desativado: o especialista dono ou o admin
+  // em nome dele. Diferente da desativação, exige um dono representável.
   @Patch(':id/reactivate')
   @Roles(UserRole.ADMIN, UserRole.SPECIALIST)
   async reactivate(
