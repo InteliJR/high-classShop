@@ -89,9 +89,15 @@ function mkPrisma(process: any) {
     }
     return Promise.resolve({ count: 0 });
   });
+  const appointment = {
+    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+  };
+  const processUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([{ locked: null }]),
+    appointment,
     process: {
+      updateMany: processUpdateMany,
       findUnique: jest
         .fn()
         .mockImplementation(({ select }: any) =>
@@ -110,7 +116,9 @@ function mkPrisma(process: any) {
     },
   };
   return {
+    appointment,
     process: {
+      updateMany: processUpdateMany,
       findUnique: jest
         .fn()
         .mockImplementation(() =>
@@ -716,6 +724,7 @@ describe('MeetingsService.markConversationDone — snapshot da negociação', ()
     const txProcessUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
     const rootProcessUpdate = jest.fn();
     const historyCreate = jest.fn().mockResolvedValue({});
+    const appointmentUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([{ locked: null }]),
       meetingSession: {
@@ -732,6 +741,7 @@ describe('MeetingsService.markConversationDone — snapshot da negociação', ()
         updateMany: txProcessUpdateMany,
       },
       processStatusHistory: { create: historyCreate },
+      appointment: { updateMany: appointmentUpdateMany },
     };
     const prisma = {
       process: {
@@ -758,11 +768,16 @@ describe('MeetingsService.markConversationDone — snapshot da negociação', ()
     await service.markConversationDone('proc-1', 'spec-1');
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(2);
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
-    expect(tx.$queryRaw.mock.calls[0][1]).toBe(
+    // Encerramento da reunião; depois, agenda → produto na transição.
+    expect(tx.$queryRaw.mock.calls.map((call) => call[1])).toEqual([
       'appointment-schedule:spec-1',
-    );
-    expect(tx.$queryRaw.mock.calls[1][1]).toBe('product-money:CAR:product-1');
+      'appointment-schedule:spec-1',
+      'product-money:CAR:product-1',
+    ]);
+    expect(appointmentUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'appointment-1', status: StatusAgendamento.SCHEDULED },
+      data: { status: StatusAgendamento.COMPLETED },
+    });
     expect(tx.process.findUniqueOrThrow).toHaveBeenCalledWith({
       where: { id: 'proc-1' },
       include: {
@@ -799,6 +814,54 @@ describe('MeetingsService.markConversationDone — snapshot da negociação', ()
       historyCreate.mock.invocationCallOrder[0],
     );
   });
+
+  it.each([
+    ['consultoria sem produto', ProcessStatus.SCHEDULING, null, true],
+    [
+      'processo que já avançou',
+      ProcessStatus.NEGOTIATION,
+      ProductType.CAR,
+      false,
+    ],
+  ])(
+    'conclui o agendamento em %s sem mudar a etapa',
+    async (_label, status, productType, requiresProductSelection) => {
+      const prisma = mkPrisma(
+        mkProcess({
+          status,
+          product_type: productType,
+          car_id: productType ? 'product-1' : null,
+          meeting_session: {
+            id: 'meeting-1',
+            process_id: 'proc-1',
+            meet_link: 'https://meet.google.com/abc-defg-hij',
+            started_at: new Date('2026-01-01T10:00:00.000Z'),
+            ended_at: null,
+          },
+        }),
+      );
+      const service = new MeetingsService(
+        prisma,
+        mkConfig(),
+        notification,
+        {} as any,
+      );
+
+      const result = await service.markConversationDone('proc-1', 'spec-1');
+
+      expect(result.processTransition).toEqual(
+        expect.objectContaining({
+          advanced: false,
+          status,
+          requires_product_selection: requiresProductSelection,
+        }),
+      );
+      expect(prisma.appointment.updateMany).toHaveBeenCalledWith({
+        where: { id: 'appointment-1', status: StatusAgendamento.SCHEDULED },
+        data: { status: StatusAgendamento.COMPLETED },
+      });
+    },
+  );
 
   it.each([
     [ProcessStatus.PROCESSING_CONTRACT, false],
@@ -863,6 +926,7 @@ describe('MeetingsService.markConversationDone — snapshot da negociação', ()
           updateMany: processUpdateMany,
         },
         processStatusHistory: { create: historyCreate },
+        appointment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       };
       const prisma = {
         process: {

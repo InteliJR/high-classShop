@@ -42,6 +42,21 @@ export async function acquireSpecialistScheduleLock(
   `;
 }
 
+/**
+ * Conclui o agendamento de uma reunião que já aconteceu. Só altera SCHEDULED,
+ * então repetir a chamada é inofensivo.
+ */
+export async function completeHeldAppointment(
+  tx: Pick<Prisma.TransactionClient, 'appointment'>,
+  appointmentId: string | null,
+): Promise<void> {
+  if (!appointmentId) return;
+  await tx.appointment.updateMany({
+    where: { id: appointmentId, status: StatusAgendamento.SCHEDULED },
+    data: { status: StatusAgendamento.COMPLETED },
+  });
+}
+
 export async function assertSpecialistScheduleAvailable(
   tx: any,
   specialistId: string,

@@ -16,7 +16,10 @@ import { ProcessStatus, StatusAgendamento } from '@prisma/client';
 import { GoogleMeetOAuthService } from './google-meet-oauth.service';
 import { buildNegotiationSnapshotUpdate } from 'src/features/processes/negotiation-snapshot';
 import { lockNegotiationProductMoney } from 'src/features/products/product-monetary-lock';
-import { acquireSpecialistScheduleLock } from 'src/features/appointments/appointment-schedule-lock';
+import {
+  acquireSpecialistScheduleLock,
+  completeHeldAppointment,
+} from 'src/features/appointments/appointment-schedule-lock';
 import {
   buildReadyMeetingClaim,
   isMeetingInitializationClaim,
@@ -291,6 +294,8 @@ export class MeetingsService {
       select: {
         id: true,
         status: true,
+        specialist_id: true,
+        appointment_id: true,
         removed_at: true,
         notes: true,
         product_type: true,
@@ -329,13 +334,17 @@ export class MeetingsService {
     const previousStatus = process.status as ProcessStatus;
 
     if (!hasProduct) {
-      await this.prismaService.process.updateMany({
-        where: { id: processId, removed_at: null },
-        data: {
-          notes: process.notes
-            ? `${process.notes}\n\nConversa concluída com cliente (${new Date().toISOString()}). Aguardando seleção de produto.`
-            : `Conversa concluída com cliente (${new Date().toISOString()}). Aguardando seleção de produto.`,
-        },
+      await this.prismaService.$transaction(async (tx) => {
+        await acquireSpecialistScheduleLock(tx, process.specialist_id);
+        await completeHeldAppointment(tx, process.appointment_id);
+        await tx.process.updateMany({
+          where: { id: processId, removed_at: null },
+          data: {
+            notes: process.notes
+              ? `${process.notes}\n\nConversa concluída com cliente (${new Date().toISOString()}). Aguardando seleção de produto.`
+              : `Conversa concluída com cliente (${new Date().toISOString()}). Aguardando seleção de produto.`,
+          },
+        });
       });
 
       return {
@@ -349,6 +358,7 @@ export class MeetingsService {
     }
 
     if (process.status !== ProcessStatus.SCHEDULING) {
+      await completeHeldAppointment(this.prismaService, process.appointment_id);
       return {
         advanced: false,
         previous_status: previousStatus,
@@ -359,6 +369,9 @@ export class MeetingsService {
     }
 
     const transition = await this.prismaService.$transaction(async (tx) => {
+      // Ordem global dos locks: agenda → produto.
+      await acquireSpecialistScheduleLock(tx, process.specialist_id);
+      await completeHeldAppointment(tx, process.appointment_id);
       await lockNegotiationProductMoney(tx, process);
       const processForTransition = await tx.process.findUniqueOrThrow({
         where: { id: process.id },
