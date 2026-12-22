@@ -128,7 +128,7 @@ describe('SesService remetente', () => {
     ).resolves.toBe('outro@bmfbrokerage.com');
   });
 
-  it('todo convite sai com cópia oculta para a BMF', async () => {
+  it('nenhum convite vai em cópia para a BMF (o link cria a conta)', async () => {
     const service = new SesService(
       configWith({
         ...baseEnv,
@@ -147,7 +147,7 @@ describe('SesService remetente', () => {
     await service.sendSpecialistInviteEmail(to, link, 'CAR');
 
     expect(send.mock.calls.map(([c]) => c.input.Destination)).toEqual(
-      Array(4).fill({ ToAddresses: [to], BccAddresses: ['copia@example.com'] }),
+      Array(4).fill({ ToAddresses: [to] }),
     );
   });
 

@@ -249,6 +249,17 @@ describe('Auditoria SES — conteúdo dos templates', () => {
     });
   });
 
+  it('convite de assessor não vai em cópia para a BMF', async () => {
+    await service.sendAdvisorInviteEmail({
+      advisorEmail: VALID,
+      customerName: 'Ana',
+      acceptUrl: 'https://app.example.com/advisor/accept?token=t',
+    });
+    expect(lastCommand(send).input.Destination).toEqual({
+      ToAddresses: [VALID],
+    });
+  });
+
   it('demais notificações continuam respeitando NOTIFICATIONS_ENABLED=false', async () => {
     const sendOff = jest.fn();
     const disabled = makeNotification(sendOff, {

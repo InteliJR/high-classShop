@@ -40,9 +40,9 @@ export function resolveEmailCopyTo(config: EnvReader): string | undefined {
 }
 
 /**
- * Acrescenta a cópia oculta da BMF (o destinatário não vê). Todo envio pelo SES
- * deve passar por aqui. Única exceção à cópia: recuperação de senha, porque o
- * link dá acesso à conta (ver NotificationService.sendEmailSafely).
+ * Acrescenta a cópia oculta da BMF (o destinatário não vê). Usada em toda
+ * notificação. Convites e recuperação de senha ficam sem cópia, porque o link
+ * dá acesso a uma conta: não use aqui em e-mail com link desse tipo.
  */
 export function withEmailCopy(to: string, copyTo?: string): Destination {
   const needsCopy = copyTo && to.trim().toLowerCase() !== copyTo.toLowerCase();

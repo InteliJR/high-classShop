@@ -44,7 +44,7 @@ cp .env.example .env
   - `AWS_SECRET_ACCESS_KEY`
   - `AWS_BUCKET_NAME`
   - `EMAIL_FROM` (padrão `noreply@bmfbrokerage.com`; SES verificado em `us-east-1`)
-  - `EMAIL_COPY_TO` (caixa da BMF que recebe cópia dos e-mails, exceto recuperação de senha; obrigatória em produção, vazia em dev)
+  - `EMAIL_COPY_TO` (caixa da BMF que recebe cópia dos e-mails, exceto convites e recuperação de senha; obrigatória em produção, vazia em dev)
   - `SES_REGION` (opcional; sobrepõe `AWS_REGION` só para o SES)
   - Teste de todos os e-mails: `npm run email:test -- <destinatario> [--dry-run]`
 

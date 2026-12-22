@@ -19,7 +19,7 @@
  * - Variáveis usadas: AWS_REGION (ou SES_REGION), AWS_ACCESS_KEY_ID,
  *   AWS_SECRET_ACCESS_KEY, EMAIL_FROM, EMAIL_COPY_TO, FRONTEND_URL.
  * - Com EMAIL_COPY_TO definido, cada mensagem também vai em cópia oculta para a
- *   BMF, como em produção (exceto a recuperação de senha).
+ *   BMF, como em produção (exceto convites e recuperação de senha).
  * - Os tokens nos links (convite, recuperação de senha, assessor) são falsos ou
  *   assinados com um segredo descartável: não funcionam na plataforma real.
  */
