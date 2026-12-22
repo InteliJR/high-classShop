@@ -30,7 +30,7 @@ export function resolveEmailFrom(config: EnvReader): string {
 }
 
 /**
- * Caixa da BMF que recebe cópia de todo e-mail enviado (`EMAIL_COPY_TO`). Fica
+ * Caixa da BMF que recebe cópia dos e-mails enviados (`EMAIL_COPY_TO`). Fica
  * só no ambiente porque é o endereço de uma pessoa e o repositório é público.
  * Valor malformado é ignorado: o SES recusaria a mensagem inteira por causa dele.
  */
@@ -41,7 +41,8 @@ export function resolveEmailCopyTo(config: EnvReader): string | undefined {
 
 /**
  * Acrescenta a cópia oculta da BMF (o destinatário não vê). Todo envio pelo SES
- * deve passar por aqui: a BMF pediu cópia de todos os e-mails, sem exceção.
+ * deve passar por aqui. Única exceção à cópia: recuperação de senha, porque o
+ * link dá acesso à conta (ver NotificationService.sendEmailSafely).
  */
 export function withEmailCopy(to: string, copyTo?: string): Destination {
   const needsCopy = copyTo && to.trim().toLowerCase() !== copyTo.toLowerCase();

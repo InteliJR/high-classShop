@@ -157,6 +157,8 @@ export class NotificationService {
     textBody: string,
   ): Promise<boolean> {
     const correlationId = randomUUID();
+    // O link de recuperação dá acesso à conta: só o dono dela pode recebê-lo.
+    const copyTo = type === 'PASSWORD_RESET' ? undefined : this.copyToEmail;
 
     try {
       const validationResult = validateEmail(recipientEmail);
@@ -199,7 +201,7 @@ export class NotificationService {
           // Wrap SES call with timeout
           const sendCommand = new SendEmailCommand({
             Source: this.fromEmail,
-            Destination: withEmailCopy(recipientEmail, this.copyToEmail),
+            Destination: withEmailCopy(recipientEmail, copyTo),
             Message: {
               Subject: { Data: sanitizeSubject(subject), Charset: 'UTF-8' },
               Body: {

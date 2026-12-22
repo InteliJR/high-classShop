@@ -237,6 +237,18 @@ describe('Auditoria SES — conteúdo dos templates', () => {
     );
   });
 
+  it('recuperação de senha não vai em cópia para a BMF', async () => {
+    await service.sendPasswordResetEmail({
+      email: VALID,
+      name: 'Ana',
+      resetToken: 't',
+      expiresInMinutes: 15,
+    });
+    expect(lastCommand(send).input.Destination).toEqual({
+      ToAddresses: [VALID],
+    });
+  });
+
   it('demais notificações continuam respeitando NOTIFICATIONS_ENABLED=false', async () => {
     const sendOff = jest.fn();
     const disabled = makeNotification(sendOff, {
