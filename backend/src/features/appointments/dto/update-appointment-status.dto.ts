@@ -21,7 +21,7 @@ export class UpdateAppointmentStatusDto {
    *
    * Transições permitidas:
    * - SCHEDULED → COMPLETED: move Process para NEGOTIATION
-   * - PENDING/SCHEDULED → CANCELLED: cancela enquanto o Process está em SCHEDULING
+   * - PENDING → CANCELLED: cancela enquanto o Process está em SCHEDULING
    * - COMPLETED ou Process em NEGOTIATION+: cancelamento rejeitado
    * - CANCELLED → SCHEDULED: não permitido por esta rota
    *

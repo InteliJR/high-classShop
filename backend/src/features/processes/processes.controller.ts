@@ -635,7 +635,7 @@ export class ProcessesController {
 
   /**
    * POST /api/processes/:id/cancel-appointment
-   * Cancela o agendamento de um processo em status SCHEDULING
+   * Cancela o agendamento ainda não confirmado de um processo em SCHEDULING
    * Deleta tanto o appointment quanto o processo
    * Cliente ou especialista podem cancelar
    *

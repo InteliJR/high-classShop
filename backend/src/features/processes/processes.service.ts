@@ -105,6 +105,15 @@ export type CreateOnBehalfInput = {
   actorLabel: string;
 };
 
+function hasScheduledTimePassed(appointment: {
+  appointment_datetime: Date | null;
+}): boolean {
+  return (
+    appointment.appointment_datetime != null &&
+    appointment.appointment_datetime.getTime() <= Date.now()
+  );
+}
+
 /**
  * A reunião já aconteceu? Ou foi encerrada na plataforma, ou o horário marcado
  * passou. O segundo critério só vale para quem já saiu de SCHEDULING: antes
@@ -115,9 +124,7 @@ function hasMeetingTakenPlace(
   meetingSession: { ended_at: Date | null } | null | undefined,
 ): boolean {
   return (
-    Boolean(meetingSession?.ended_at) ||
-    (appointment.appointment_datetime != null &&
-      appointment.appointment_datetime.getTime() <= Date.now())
+    Boolean(meetingSession?.ended_at) || hasScheduledTimePassed(appointment)
   );
 }
 
@@ -2492,7 +2499,7 @@ export class ProcessesService {
               'Agendamento não corresponde aos participantes do processo',
             );
           }
-          // O cancelamento do agendamento só existe em SCHEDULING. Depois da
+          // Só um agendamento PENDING é cancelado (e apagado). Depois da
           // reunião não há o que cancelar, mesmo que ele siga SCHEDULED.
           const isScheduling =
             existingProcess.status === ProcessStatus.SCHEDULING;
@@ -2505,19 +2512,38 @@ export class ProcessesService {
                   existingProcess.appointment,
                   existingProcess.meeting_session,
                 ));
+          // Horário passou e a reunião não aconteceu: só quem atende encerra.
+          // Uma reunião em andamento é barrada logo abaixo.
+          const isNoShow =
+            isScheduling &&
+            !isMeetingOver &&
+            existingProcess.appointment?.status ===
+              StatusAgendamento.SCHEDULED &&
+            hasScheduledTimePassed(existingProcess.appointment) &&
+            (context?.specialistId ?? rejectedById) ===
+              existingProcess.specialist_id;
           if (
             existingProcess.appointment &&
             (existingProcess.appointment.status === StatusAgendamento.PENDING ||
               existingProcess.appointment.status ===
                 StatusAgendamento.SCHEDULED) &&
-            !isMeetingOver
+            !isMeetingOver &&
+            !isNoShow
           ) {
+            if (!isScheduling) {
+              throw new BadRequestException(
+                'A reunião deste processo ainda não aconteceu. A recusa fica disponível depois do horário marcado.',
+              );
+            }
             throw new BadRequestException(
-              isScheduling
+              existingProcess.appointment.status === StatusAgendamento.PENDING
                 ? 'Cancele o agendamento pelo fluxo próprio antes de rejeitar o processo'
-                : 'A reunião deste processo ainda não aconteceu. A recusa fica disponível depois do horário marcado.',
+                : 'Com a reunião confirmada, só o especialista pode recusar o processo, e apenas depois do horário marcado.',
             );
           }
+          const recordedReason =
+            rejectionReason ||
+            (isNoShow ? 'A reunião não aconteceu' : undefined);
           if (
             existingProcess.meeting_session &&
             !existingProcess.meeting_session.ended_at
@@ -2575,6 +2601,14 @@ export class ProcessesService {
           // nova consultoria e a transferência do produto.
           if (isMeetingOver) {
             await completeHeldAppointment(tx, existingProcess.appointment_id);
+          } else if (isNoShow) {
+            await tx.appointment.updateMany({
+              where: {
+                id: existingProcess.appointment!.id,
+                status: StatusAgendamento.SCHEDULED,
+              },
+              data: { status: StatusAgendamento.CANCELLED },
+            });
           }
 
           const process = await tx.process.findUniqueOrThrow({
@@ -2597,7 +2631,7 @@ export class ProcessesService {
               data: {
                 process_id: processId,
                 rejected_by_id: rejectedById,
-                rejection_reason: rejectionReason || 'Sem motivo informado',
+                rejection_reason: recordedReason || 'Sem motivo informado',
               },
             });
           }
@@ -2610,7 +2644,7 @@ export class ProcessesService {
                 resourceId: processId,
                 metadata: {
                   from: existingProcess.status,
-                  reason: rejectionReason ?? null,
+                  reason: recordedReason ?? null,
                 },
               },
               tx,
@@ -2636,7 +2670,7 @@ export class ProcessesService {
             previousStatus: existingProcess.status,
             currentStatus: 'REJECTED',
             changedByName,
-            reason: rejectionReason,
+            reason: recordedReason,
             productDetails: this.getProductDetails(existingProcess),
             client: existingProcess.client,
             specialist: existingProcess.specialist,
@@ -2901,9 +2935,10 @@ export class ProcessesService {
   }
 
   /**
-   * Cancela um agendamento de um processo em status SCHEDULING
+   * Cancela um agendamento ainda não confirmado de um processo em SCHEDULING
    * Deleta tanto o appointment quanto o processo
    * Cliente ou especialista podem cancelar
+   * Depois de confirmado, o processo é encerrado por rejectProcess, com histórico
    *
    * @param {string} processId - Id do processo
    * @param {string} userId - Id do usuário autenticado
@@ -2991,12 +3026,9 @@ export class ProcessesService {
           'Agendamento não corresponde aos participantes do processo',
         );
       }
-      if (
-        lockedProcess.appointment.status !== StatusAgendamento.PENDING &&
-        lockedProcess.appointment.status !== StatusAgendamento.SCHEDULED
-      ) {
+      if (lockedProcess.appointment.status !== StatusAgendamento.PENDING) {
         throw new BadRequestException(
-          'Apenas agendamentos pendentes ou agendados podem ser cancelados',
+          'Apenas agendamentos ainda não confirmados podem ser cancelados',
         );
       }
 

@@ -826,7 +826,22 @@ describeWithPostgres(
         ),
       ]);
 
-      expect(outcomes[0].status).toBe('fulfilled');
+      expect(
+        outcomes.filter(({ status }) => status === 'fulfilled'),
+      ).toHaveLength(1);
+      if (outcomes[1].status === 'fulfilled') {
+        // Confirmado primeiro: o cancelamento não pode mais apagar o processo.
+        expect(
+          await holder.appointment.findUniqueOrThrow({
+            where: { id: request.id },
+            include: { process: true },
+          }),
+        ).toMatchObject({
+          status: StatusAgendamento.SCHEDULED,
+          process: { id: request.process_id, status: ProcessStatus.SCHEDULING },
+        });
+        return;
+      }
       expect(
         await holder.appointment.findUniqueOrThrow({
           where: { id: request.id },
@@ -864,7 +879,22 @@ describeWithPostgres(
         ),
       ]);
 
-      expect(outcomes[0].status).toBe('fulfilled');
+      expect(
+        outcomes.filter(({ status }) => status === 'fulfilled'),
+      ).toHaveLength(1);
+      if (outcomes[1].status === 'fulfilled') {
+        // Confirmado primeiro: o cancelamento não pode mais apagar o processo.
+        expect(
+          await holder.appointment.findUniqueOrThrow({
+            where: { id: request.id },
+            include: { process: true },
+          }),
+        ).toMatchObject({
+          status: StatusAgendamento.SCHEDULED,
+          process: { id: request.process_id, status: ProcessStatus.SCHEDULING },
+        });
+        return;
+      }
       expect(
         await holder.appointment.findUnique({ where: { id: request.id } }),
       ).toBeNull();

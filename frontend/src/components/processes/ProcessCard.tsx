@@ -171,13 +171,14 @@ export default function ProcessCard({
   // Cliente só vê botão se reunião já foi iniciada pelo especialista
   const canStartOrJoinMeeting =
     isAppointmentConfirmed && process.status === "SCHEDULING";
+  const hasScheduledTimePassed =
+    hasValidScheduledMeetingDate &&
+    (scheduledMeetingDate as Date).getTime() <= Date.now();
   // Mesma regra do backend: depois que o processo sai do agendamento, a reunião
   // conta como realizada quando foi encerrada ou quando o horário já passou.
   const hasMeetingTakenPlace =
     Boolean(meetingSession?.ended_at) ||
-    (process.status !== "SCHEDULING" &&
-      hasValidScheduledMeetingDate &&
-      (scheduledMeetingDate as Date).getTime() <= Date.now());
+    (process.status !== "SCHEDULING" && hasScheduledTimePassed);
   const hasActiveAppointment =
     process.appointment_status === "PENDING" ||
     (process.appointment_status === "SCHEDULED" && !hasMeetingTakenPlace);
@@ -188,9 +189,16 @@ export default function ProcessCard({
     process.status !== "COMPLETED" && process.status !== "REJECTED";
   const shouldLookupMeeting =
     isNonTerminalProcess && process.appointment_status !== "PENDING";
+  // Horário passou e ninguém iniciou a reunião: só o especialista encerra.
+  const isNoShow =
+    !isClientView &&
+    process.status === "SCHEDULING" &&
+    process.appointment_status === "SCHEDULED" &&
+    hasScheduledTimePassed &&
+    !meetingSession;
   const canRejectProcess =
     isNonTerminalProcess &&
-    !hasActiveAppointment &&
+    (!hasActiveAppointment || isNoShow) &&
     !hasActiveMeeting &&
     meetingLookupState === "ready" &&
     meetingVerifiedProcess === process;
@@ -650,7 +658,8 @@ export default function ProcessCard({
               )}
             </p>
           </div>
-          {formattedAppointmentDate && formattedAppointmentTime && (
+          {formattedAppointmentDate && formattedAppointmentTime &&
+            process.appointment_status !== "CANCELLED" && (
             <p className="mt-2 text-xs text-slate-700">
               Reunião agendada para <strong>{formattedAppointmentDate}</strong> às{" "}
               <strong>{formattedAppointmentTime}</strong>
@@ -775,6 +784,12 @@ export default function ProcessCard({
                       ? "Agora selecione o produto para iniciar a negociação com o cliente."
                       : "Inicie a reunião com o cliente ou entre na reunião já criada."}
                   </p>
+                  {isNoShow && canRejectProcess && (
+                    <p className="text-xs text-slate-700 mb-2">
+                      A reunião não aconteceu? Use “Recusar processo” para
+                      encerrar.
+                    </p>
+                  )}
                   {canSpecialistReschedule && (
                     <button
                       type="button"

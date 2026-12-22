@@ -181,7 +181,7 @@ export default function UpdateProcessStatusModal({
                 placeholder="Informe o motivo da rejeição..."
                 rows={3}
                 maxLength={1000}
-                disabled={isSubmitting || (reasonRequired && !rejectionReason.trim())}
+                disabled={isSubmitting}
                 className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent resize-none"
               />
               <p className="text-xs text-gray-500 mt-1">
@@ -203,7 +203,7 @@ export default function UpdateProcessStatusModal({
               <button
                 type="button"
                 onClick={handleRejectConfirm}
-                disabled={isSubmitting}
+                disabled={isSubmitting || (reasonRequired && !rejectionReason.trim())}
                 className="flex-1 px-4 py-2 bg-red-600 text-white font-medium rounded-lg hover:bg-red-700 transition disabled:opacity-50"
               >
                 {isSubmitting ? "Rejeitando..." : "Confirmar Rejeição"}
