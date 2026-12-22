@@ -19,7 +19,12 @@ import {
   renderInviteEmailHtml,
 } from './invite-email.layout';
 import { getFrontendUrl } from '../shared/utils/frontend-url';
-import { resolveEmailFrom, resolveSesRegion } from './email-sender.config';
+import {
+  resolveEmailCopyTo,
+  resolveEmailFrom,
+  resolveSesRegion,
+  withEmailCopy,
+} from './email-sender.config';
 import {
   isRetryableSesError,
   sanitizeSubject,
@@ -39,6 +44,7 @@ export class SesService {
   private readonly sesClient: SESClient;
   private readonly logger = new Logger(SesService.name);
   private readonly fromEmail: string;
+  private readonly copyToEmail?: string;
   private readonly frontendUrl: string;
 
   private static readonly MAX_ATTEMPTS = 3;
@@ -65,6 +71,12 @@ export class SesService {
     });
 
     this.fromEmail = resolveEmailFrom(this.configService);
+    this.copyToEmail = resolveEmailCopyTo(this.configService);
+    if (!this.copyToEmail) {
+      this.logger.warn(
+        'EMAIL_COPY_TO ausente ou inválido: e-mails saem SEM cópia para a BMF',
+      );
+    }
     this.frontendUrl = getFrontendUrl();
   }
 
@@ -179,9 +191,7 @@ export class SesService {
       const registrationUrl = `${this.frontendUrl}/register?ref=${referralToken}`;
       const emailParams = {
         Source: this.fromEmail,
-        Destination: {
-          ToAddresses: [recipientEmail],
-        },
+        Destination: withEmailCopy(recipientEmail, this.copyToEmail),
         Message: {
           Subject: {
             Data: `Convite para BMF Lux Brokerage - ${consultantName}`,
@@ -299,7 +309,7 @@ ${EMAIL_FOOTER_TEXT}
     try {
       const emailParams = {
         Source: this.fromEmail,
-        Destination: { ToAddresses: [recipientEmail] },
+        Destination: withEmailCopy(recipientEmail, this.copyToEmail),
         Message: {
           Subject: {
             Data: `Convite para ser Consultor — ${companyName} | BMF Lux Brokerage`,
@@ -373,7 +383,7 @@ ${EMAIL_FOOTER_TEXT}
 
       const emailParams = {
         Source: this.fromEmail,
-        Destination: { ToAddresses: [recipientEmail] },
+        Destination: withEmailCopy(recipientEmail, this.copyToEmail),
         Message: {
           Subject: {
             Data: `Convite para gerenciar ${companyName} — BMF Lux Brokerage`,
@@ -438,7 +448,7 @@ ${EMAIL_FOOTER_TEXT}
 
       const emailParams = {
         Source: this.fromEmail,
-        Destination: { ToAddresses: [recipientEmail] },
+        Destination: withEmailCopy(recipientEmail, this.copyToEmail),
         Message: {
           Subject: {
             Data: `Convite para se tornar Especialista na BMF Lux Brokerage`,

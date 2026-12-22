@@ -38,6 +38,7 @@ function makeConfig(overrides: Record<string, string> = {}): ConfigService {
     AWS_SECRET_ACCESS_KEY: 'test',
     JWT_SECRET_REFERRAL: 'referral-secret',
     EMAIL_FROM: 'noreply@example.com',
+    EMAIL_COPY_TO: 'copia@example.com',
     FRONTEND_URL: 'https://app.example.com',
     NOTIFICATIONS_ENABLED: 'true',
     ...overrides,
@@ -86,6 +87,7 @@ describe('Auditoria SES — NotificationService.sendEmailSafely', () => {
     const input = lastCommand(send).input;
     expect(input.Source).toBe('noreply@example.com');
     expect(input.Destination?.ToAddresses).toEqual([VALID]);
+    expect(input.Destination?.BccAddresses).toEqual(['copia@example.com']);
     expect(input.Message?.Body?.Html?.Data).toContain(
       'https://app.example.com/catalog/cars',
     );

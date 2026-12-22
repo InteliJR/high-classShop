@@ -6,7 +6,11 @@ import { randomUUID } from 'crypto';
 import { validateEmail } from 'src/shared/email-validator';
 import { formatCurrency } from 'src/shared/utils/format.utils';
 import { getFrontendUrl } from 'src/shared/utils/frontend-url';
-import { resolveEmailFrom } from 'src/aws/email-sender.config';
+import {
+  resolveEmailCopyTo,
+  resolveEmailFrom,
+  withEmailCopy,
+} from 'src/aws/email-sender.config';
 import {
   NON_RETRYABLE_SES_ERRORS,
   RECIPIENT_SCOPED_SES_ERRORS,
@@ -71,6 +75,7 @@ export class NotificationService {
   private readonly logger = new Logger(NotificationService.name);
   private readonly sesClient: SESClient;
   private readonly fromEmail: string;
+  private readonly copyToEmail?: string;
   private readonly frontendUrl: string;
   private readonly notificationsEnabled: boolean;
 
@@ -92,6 +97,7 @@ export class NotificationService {
     // Reuse SES client from SesService
     this.sesClient = this.sesService.getClient();
     this.fromEmail = resolveEmailFrom(this.configService);
+    this.copyToEmail = resolveEmailCopyTo(this.configService);
     this.frontendUrl = getFrontendUrl();
     this.notificationsEnabled =
       this.configService.get('NOTIFICATIONS_ENABLED', 'true') === 'true';
@@ -193,7 +199,7 @@ export class NotificationService {
           // Wrap SES call with timeout
           const sendCommand = new SendEmailCommand({
             Source: this.fromEmail,
-            Destination: { ToAddresses: [recipientEmail] },
+            Destination: withEmailCopy(recipientEmail, this.copyToEmail),
             Message: {
               Subject: { Data: sanitizeSubject(subject), Charset: 'UTF-8' },
               Body: {

@@ -2,8 +2,10 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import {
   DEFAULT_EMAIL_FROM,
+  resolveEmailCopyTo,
   resolveEmailFrom,
   resolveSesRegion,
+  withEmailCopy,
 } from './email-sender.config';
 import { SesService } from './ses.service';
 import { EMAIL_FOOTER_TEXT } from './invite-email.layout';
@@ -59,6 +61,29 @@ describe('email-sender.config', () => {
     });
   });
 
+  describe('cópia para a BMF', () => {
+    it('vai para EMAIL_COPY_TO', () => {
+      expect(
+        resolveEmailCopyTo(configWith({ EMAIL_COPY_TO: 'copia@example.com' })),
+      ).toBe('copia@example.com');
+    });
+
+    it('sem EMAIL_COPY_TO válido, o e-mail sai sem cópia em vez de falhar', () => {
+      for (const env of [{}, { EMAIL_COPY_TO: 'nao-e-email' }]) {
+        const copyTo = resolveEmailCopyTo(configWith(env));
+        expect(withEmailCopy('cliente@example.com', copyTo)).toEqual({
+          ToAddresses: ['cliente@example.com'],
+        });
+      }
+    });
+
+    it('não duplica quando o destinatário já é a caixa da cópia', () => {
+      expect(withEmailCopy('Bmf@Example.com', 'bmf@example.com')).toEqual({
+        ToAddresses: ['Bmf@Example.com'],
+      });
+    });
+  });
+
   describe('resolveSesRegion', () => {
     it('prioriza SES_REGION, depois AWS_REGION, depois us-east-1', () => {
       expect(
@@ -101,6 +126,29 @@ describe('SesService remetente', () => {
     await expect(
       sourceOfInvite({ ...baseEnv, EMAIL_FROM: 'outro@bmfbrokerage.com' }),
     ).resolves.toBe('outro@bmfbrokerage.com');
+  });
+
+  it('todo convite sai com cópia oculta para a BMF', async () => {
+    const service = new SesService(
+      configWith({
+        ...baseEnv,
+        JWT_SECRET_REFERRAL: 'segredo',
+        EMAIL_COPY_TO: 'copia@example.com',
+      }),
+      new JwtService({}),
+    );
+    const send = jest.fn().mockResolvedValue({ MessageId: 'm-1' });
+    (service as any).sesClient = { send };
+    const to = 'convidado@example.com';
+    const link = 'https://app.example.com/convite';
+    await service.sendRegistrationEmail(to, 'c-1', 'Consultor');
+    await service.sendConsultantInviteEmail(to, link, 'Escritório');
+    await service.sendOfficeInviteEmail(to, link, 'Escritório');
+    await service.sendSpecialistInviteEmail(to, link, 'CAR');
+
+    expect(send.mock.calls.map(([c]) => c.input.Destination)).toEqual(
+      Array(4).fill({ ToAddresses: [to], BccAddresses: ['copia@example.com'] }),
+    );
   });
 
   it('nenhum template de convite cita a Inteli', async () => {

@@ -1,4 +1,6 @@
+import { Destination } from '@aws-sdk/client-ses';
 import { ConfigService } from '@nestjs/config';
+import { validateEmail } from '../shared/email-validator';
 import { stripEnvQuotes } from '../shared/utils/frontend-url';
 
 /**
@@ -25,6 +27,28 @@ function readEnv(config: EnvReader, key: string): string | undefined {
 /** Remetente (`Source` do SES): `EMAIL_FROM` ou o padrão verificado. */
 export function resolveEmailFrom(config: EnvReader): string {
   return readEnv(config, 'EMAIL_FROM') ?? DEFAULT_EMAIL_FROM;
+}
+
+/**
+ * Caixa da BMF que recebe cópia de todo e-mail enviado (`EMAIL_COPY_TO`). Fica
+ * só no ambiente porque é o endereço de uma pessoa e o repositório é público.
+ * Valor malformado é ignorado: o SES recusaria a mensagem inteira por causa dele.
+ */
+export function resolveEmailCopyTo(config: EnvReader): string | undefined {
+  const copyTo = readEnv(config, 'EMAIL_COPY_TO');
+  return copyTo && validateEmail(copyTo).isValid ? copyTo : undefined;
+}
+
+/**
+ * Acrescenta a cópia oculta da BMF (o destinatário não vê). Todo envio pelo SES
+ * deve passar por aqui: a BMF pediu cópia de todos os e-mails, sem exceção.
+ */
+export function withEmailCopy(to: string, copyTo?: string): Destination {
+  const needsCopy = copyTo && to.trim().toLowerCase() !== copyTo.toLowerCase();
+  return {
+    ToAddresses: [to],
+    ...(needsCopy ? { BccAddresses: [copyTo] } : {}),
+  };
 }
 
 /**
