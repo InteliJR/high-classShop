@@ -113,6 +113,7 @@ resposta:
 Controller: `backend/src/auth/auth.controller.ts`
 
 - `POST /auth/register`
+  - limite: 10 requisições por IP a cada 15 minutos; acima disso, responde 429
   - payload:
 ```json
 {
