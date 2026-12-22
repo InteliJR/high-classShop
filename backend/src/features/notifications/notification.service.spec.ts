@@ -9,7 +9,7 @@ describe('NotificationService proposal emails', () => {
   let sendEmailSafely: jest.SpyInstance;
 
   beforeEach(() => {
-    const sesService = { sesClient: {} } as unknown as SesService;
+    const sesService = { getClient: () => ({}) } as unknown as SesService;
     const configService = {
       get: jest.fn((key: string, defaultValue: string) => {
         if (key === 'NOTIFICATIONS_ENABLED') return 'true';
@@ -63,6 +63,22 @@ describe('NotificationService proposal emails', () => {
       originalValue: 120000,
       currency: ProductCurrency.USD,
       processId: 'process-1',
+    });
+
+    const [, , , htmlBody, textBody] = sendEmailSafely.mock.calls[0];
+    expect(htmlBody).toContain('US$');
+    expect(textBody).toContain('US$');
+    expect(JSON.stringify(sendEmailSafely.mock.calls[0])).not.toContain('R$');
+  });
+
+  it('uses USD in the contract signed HTML and plain-text bodies', async () => {
+    await service.sendContractSignedEmail({
+      buyerEmail: 'buyer@example.com',
+      buyerName: 'Buyer',
+      contractId: 'contract-1',
+      vehicleModel: 'Carro',
+      finalPrice: 250000,
+      currency: ProductCurrency.USD,
     });
 
     const [, , , htmlBody, textBody] = sendEmailSafely.mock.calls[0];
@@ -250,18 +266,15 @@ describe('NotificationService remetente, links e conteúdo (#277)', () => {
 
   function build(env: Record<string, string | undefined> = {}) {
     const send = jest.fn().mockResolvedValue({ MessageId: 'm-1' });
-    const sesService = { sesClient: { send } } as unknown as SesService;
+    const sesService = { getClient: () => ({ send }) } as unknown as SesService;
     const configService = {
       get: jest.fn((key: string, defaultValue?: unknown) => {
         if (key === 'NOTIFICATIONS_ENABLED') return 'true';
         return key in env ? env[key] : defaultValue;
       }),
     } as unknown as ConfigService;
+    // withAbortTimeout limpa o próprio timer, sem handle aberto no Jest.
     const service = new NotificationService(sesService, configService);
-    // Sem o timer de 5s do timeout, para não deixar handle aberto no Jest.
-    jest
-      .spyOn(service as any, 'withTimeout')
-      .mockImplementation((promise) => promise);
     return { service, send };
   }
 

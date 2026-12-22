@@ -34,6 +34,7 @@ import { Card } from "../../components/ui/card";
 import { Skeleton } from "../../components/ui/skeleton";
 import { PageHeader } from "../../components/patterns/PageHeader";
 import { CommissionMiniCalculator } from "../../components/commission/CommissionMiniCalculator";
+import { formatCurrency } from "../../lib/currency";
 
 const brl = (n: number) =>
   n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -275,7 +276,10 @@ export default function DashboardPage() {
                           <CommissionSplitBar sale={sale} />
                         </div>
                         <p className="text-sm font-semibold text-ink shrink-0">
-                          {brl(sale.totalCommission)}
+                          {formatCurrency(
+                            sale.totalCommission,
+                            sale.currency ?? "BRL",
+                          )}
                         </p>
                       </Link>
                     ))}

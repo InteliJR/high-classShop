@@ -6,9 +6,9 @@ import { useAuth } from "../store/authStateManager";
 import { AppContext } from "../contexts/AppContext";
 import { Link, useNavigate } from "react-router-dom";
 import UserDropdown from "../components/ui/UserDropdown";
-import { getActiveCompany, resolveCompanyLogo } from "../utils/branding";
+import { getActiveCompany, resolveCompanyLogo, PLATFORM_NAME } from "../utils/branding";
 import { useWhitelabel } from "../store/whitelabelStore";
-import { getBrandHomeRoute } from "../utils/roleUtils";
+import { getBrandHomeLabel, getBrandHomeRoute } from "../utils/roleUtils";
 import { PUBLIC_CATALOG_LINKS } from "../lib/navigation";
 
 export default function Header() {
@@ -19,7 +19,8 @@ export default function Header() {
   const whitelabelCompany = useWhitelabel((s) => s.company);
   const company = getActiveCompany(user, whitelabelCompany);
   const brandLogo = resolveCompanyLogo(company) ?? Logo;
-  const brandHomeRoute = getBrandHomeRoute(user?.role);
+  const brandHomeRoute = getBrandHomeRoute(user?.role, whitelabelCompany?.slug);
+  const brandName = company?.name ?? PLATFORM_NAME;
 
   useEffect(() => {
     if (!isMobile && isSidebarCollapsed) {
@@ -94,11 +95,11 @@ export default function Header() {
               <Link
                 to={brandHomeRoute}
                 className="cursor-pointer"
-                aria-label="Ir para o início"
+                aria-label={getBrandHomeLabel(brandName)}
               >
                 <img
                   src={brandLogo}
-                  alt={company?.name ?? "BMF Lux Brokerage"}
+                  alt={brandName}
                   className="max-h-14 w-auto max-w-36 object-contain"
                 />
               </Link>
@@ -110,11 +111,11 @@ export default function Header() {
             <Link
               to={brandHomeRoute}
               className="cursor-pointer"
-              aria-label="Ir para o catálogo de carros"
+              aria-label={getBrandHomeLabel(brandName)}
             >
               <img
                 src={brandLogo}
-                alt={company?.name ?? "BMF Lux Brokerage"}
+                alt={brandName}
                 className="w-25 sm:w-35 h-auto"
               />
             </Link>

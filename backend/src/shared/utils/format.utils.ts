@@ -100,12 +100,12 @@ export function formatRg(value?: string | null): string {
  */
 export function formatCurrency(
   value: number | null | undefined,
-  currency: ProductCurrency,
+  currency?: ProductCurrency | null,
 ): string {
   if (value === null || value === undefined || isNaN(value)) return '';
   return new Intl.NumberFormat('pt-BR', {
     style: 'currency',
-    currency,
+    currency: currency ?? ProductCurrency.BRL,
   }).format(value);
 }
 
@@ -123,11 +123,24 @@ export function formatBRL(value?: number | null): string {
  * Converte número para extenso em português brasileiro
  * @param value - Valor numérico (até bilhões)
  * @returns Valor por extenso
+ * @param currency - Moeda do valor (padrão BRL): "reais" ou "dólares"
  * @example numberToWords(1234567.89) => 'um milhão, duzentos e trinta e quatro mil, quinhentos e sessenta e sete reais e oitenta e nove centavos'
+ * @example numberToWords(2000000, ProductCurrency.USD) => 'dois milhões de dólares'
  */
-export function numberToWords(value?: number | null): string {
+export function numberToWords(
+  value?: number | null,
+  currency?: ProductCurrency | null,
+): string {
   if (value === null || value === undefined || isNaN(value)) return '';
-  if (value === 0) return 'zero reais';
+  const [singular, plural] =
+    currency === ProductCurrency.USD ? ['dólar', 'dólares'] : ['real', 'reais'];
+
+  // Arredonda em centavos antes de separar: 1.999 vira 2 reais, não
+  // "um real e cem centavos"; 0.004 vira "zero reais", não string vazia.
+  const totalCentavos = Math.round(Math.abs(value) * 100);
+  if (totalCentavos === 0) return `zero ${plural}`;
+  const inteiro = Math.floor(totalCentavos / 100);
+  const centavos = totalCentavos % 100;
 
   const unidades = [
     '',
@@ -208,10 +221,6 @@ export function numberToWords(value?: number | null): string {
     return result;
   }
 
-  // Separar parte inteira e decimal
-  const inteiro = Math.floor(Math.abs(value));
-  const centavos = Math.round((Math.abs(value) - inteiro) * 100);
-
   let resultado = '';
 
   // Bilhões
@@ -244,9 +253,10 @@ export function numberToWords(value?: number | null): string {
     resultado += convertGroup(unidadesRestantes);
   }
 
-  // Reais
+  // Moeda. Valor redondo em milhão/bilhão leva "de": "um milhão de reais".
   if (inteiro > 0) {
-    resultado += inteiro === 1 ? ' real' : ' reais';
+    if (inteiro % 1000000 === 0) resultado += ' de';
+    resultado += inteiro === 1 ? ` ${singular}` : ` ${plural}`;
   }
 
   // Centavos

@@ -47,20 +47,26 @@ describe("Sidebar", () => {
     vi.clearAllMocks();
   });
 
+  it("leva a logo do visitante sem escritório à página inicial", () => {
+    const html = renderSidebar();
+
+    expect(html).toMatch(
+      /aria-label="Ir para o início — BMF Lux Brokerage"[^>]*href="\/"/,
+    );
+  });
+
   it("renderiza marca e destinos públicos para visitante white-label", () => {
     state.whitelabelCompany = {
       id: "company-1",
       name: "AXBR Investimentos",
+      slug: "axbr",
       logoUrl: "https://cdn.example.com/axbr.png",
     };
 
     const html = renderSidebar();
 
     expect(html).toContain('src="https://cdn.example.com/axbr.png"');
-    expect(html).toContain('aria-label="Ir para o catálogo de carros"');
-    expect(html).toMatch(
-      /aria-label="Ir para o catálogo de carros"[^>]*href="\/catalog\/cars"/,
-    );
+    expect(html).toMatch(/aria-label="Ir para o início — AXBR Investimentos"[^>]*href="\/i\/axbr"/);
     expect(html).toContain('href="/catalog/cars"');
     expect(html).toContain('href="/catalog/boats"');
     expect(html).toContain('href="/catalog/aircrafts"');
@@ -82,9 +88,9 @@ describe("Sidebar", () => {
 
     const html = renderSidebar();
 
-    expect(html).toContain('aria-label="Ir para o início"');
+    expect(html).toContain('aria-label="Ir para o início — AXBR Investimentos"');
     expect(html).toMatch(
-      /aria-label="Ir para o início"[^>]*href="\/office\/dashboard"/,
+      /aria-label="Ir para o início — AXBR Investimentos"[^>]*href="\/office\/dashboard"/,
     );
     expect(html).toContain('href="/office/dashboard"');
     expect(html).toContain('href="/office/consultants"');
