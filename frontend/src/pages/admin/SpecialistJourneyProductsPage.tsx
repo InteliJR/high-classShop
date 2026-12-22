@@ -48,7 +48,14 @@ export default function SpecialistJourneyProductsPage() {
     setLoading(true);
     setError(null);
     try {
-      const result = await getAdminSpecialistProducts(productType, nextPage, 20);
+      // Sem o especialista, o backend devolveria a lista geral de todos.
+      const result = await getAdminSpecialistProducts(
+        productType,
+        nextPage,
+        20,
+        undefined,
+        { specialistId: context.targetSpecialistId },
+      );
       setProducts(result.products);
       setPage(result.pagination.current_page);
       setTotalPages(Math.max(1, Math.ceil(result.pagination.total_pages)));
@@ -73,7 +80,12 @@ export default function SpecialistJourneyProductsPage() {
     if (!window.confirm(question)) return;
     setError(null);
     try {
-      await setAdminProductActive(productType, id, active);
+      await setAdminProductActive(
+        productType,
+        id,
+        active,
+        context.targetSpecialistId,
+      );
       await load();
     } catch (caught) {
       setError(

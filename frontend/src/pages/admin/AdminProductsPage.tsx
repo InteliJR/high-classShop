@@ -84,7 +84,10 @@ export default function AdminProductsPage() {
         if (page > pages) updateParams({ page: pages });
       })
       .catch(() => {
-        if (!cancelled) setError("Não foi possível carregar os produtos.");
+        if (cancelled) return;
+        // Não deixa os itens do filtro anterior sob o novo tipo.
+        setProducts([]);
+        setError("Não foi possível carregar os produtos.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -181,7 +184,9 @@ export default function AdminProductsPage() {
         {loading ? (
           <p className="py-8 text-center text-muted">Carregando produtos…</p>
         ) : products.length === 0 ? (
-          <p className="py-8 text-center text-muted">Nenhum produto encontrado.</p>
+          !error && (
+            <p className="py-8 text-center text-muted">Nenhum produto encontrado.</p>
+          )
         ) : (
           <table className="w-full text-sm">
             <thead>

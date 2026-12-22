@@ -151,6 +151,18 @@ describe("AdminProductsPage", () => {
     await waitFor(() => expect(screen.queryByDisplayValue("bmw")).toBeNull());
   });
 
+  it("se a carga falhar ao trocar de tipo, não mostra os itens do tipo anterior", async () => {
+    renderAt("/admin/products");
+    await screen.findByText("Porsche 911");
+    vi.mocked(getAdminSpecialistProducts).mockRejectedValueOnce(new Error("falha"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Embarcações" }));
+
+    expect(await screen.findByText("Não foi possível carregar os produtos.")).toBeTruthy();
+    expect(screen.queryByText("Porsche 911")).toBeNull();
+    expect(screen.queryByText("Nenhum produto encontrado.")).toBeNull();
+  });
+
   it("edita sem trocar o especialista da jornada e volta com os filtros", async () => {
     localStorage.setItem(ADMIN_SPECIALIST_TARGET_KEY, "outro");
     renderAt("/admin/products?type=CAR&status=inactive&page=1");
