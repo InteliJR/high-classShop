@@ -87,6 +87,8 @@ interface ProcessCardProps {
   onSelectProduct?: () => void; // Callback para abrir seleção de produto em consultoria
   specialistSpeciality?: SpecialityType; // Especialidade do especialista para filtrar produtos
   adminJourney?: boolean;
+  /** Avisa a página para não recarregar a lista, o que fecharia a janela. */
+  onDialogOpenChange?: (isOpen: boolean) => void;
 }
 
 /**
@@ -103,6 +105,7 @@ export default function ProcessCard({
   isClientView = false,
   onSelectProduct,
   adminJourney = false,
+  onDialogOpenChange,
 }: ProcessCardProps) {
   const navigate = useNavigate();
   const [showUpdateModal, setShowUpdateModal] = useState(false);
@@ -139,6 +142,17 @@ export default function ProcessCard({
   const confirmationInFlight = useRef(false);
   const dateTimeTriggerRef = useRef<HTMLButtonElement | null>(null);
   const rejectionTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const isDialogOpen =
+    showUpdateModal ||
+    showRejectModal ||
+    showAdvanceConfirm ||
+    dateTimeAction !== null;
+  useEffect(() => {
+    if (!isDialogOpen) return;
+    onDialogOpenChange?.(true);
+    return () => onDialogOpenChange?.(false);
+  }, [isDialogOpen, onDialogOpenChange]);
 
   // Verifica se é um processo de consultoria (sem produto atribuído)
   const isConsultancy = !process.product_type || !process.product_id;
