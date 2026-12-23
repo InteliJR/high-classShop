@@ -100,12 +100,8 @@ function mkPrisma(process: any) {
       updateMany: processUpdateMany,
       findUnique: jest
         .fn()
-        .mockImplementation(({ select }: any) =>
-          Promise.resolve(
-            select
-              ? { id: process.id, specialist_id: process.specialist_id }
-              : { ...process, meeting_session: storedMeeting },
-          ),
+        .mockImplementation(() =>
+          Promise.resolve({ ...process, meeting_session: storedMeeting }),
         ),
     },
     meetingSession: {
@@ -862,6 +858,97 @@ describe('MeetingsService.markConversationDone — snapshot da negociação', ()
       });
     },
   );
+
+  it.each([
+    [
+      'o produto foi escolhido',
+      { status: ProcessStatus.NEGOTIATION, product_type: ProductType.CAR },
+    ],
+    ['o processo foi recusado', { status: ProcessStatus.REJECTED }],
+  ])(
+    'não sobrescreve as notas nem pede produto se %s enquanto aguardava o lock',
+    async (_label, changedMeanwhile) => {
+      const process = mkProcess({
+        status: ProcessStatus.SCHEDULING,
+        product_type: null,
+        car_id: null,
+        notes: 'nota antiga',
+        meeting_session: {
+          id: 'meeting-1',
+          process_id: 'proc-1',
+          meet_link: 'https://meet.google.com/abc-defg-hij',
+          started_at: new Date('2026-01-01T10:00:00.000Z'),
+          ended_at: new Date('2026-01-01T11:00:00.000Z'),
+        },
+      });
+      const prisma = mkPrisma(process);
+      const runTransaction = prisma.$transaction.getMockImplementation();
+      prisma.$transaction.mockImplementation((callback: any) =>
+        runTransaction((tx: any) => {
+          tx.process.findUnique.mockResolvedValue({
+            ...process,
+            ...changedMeanwhile,
+            notes: 'nota nova',
+          });
+          return callback(tx);
+        }),
+      );
+      const service = new MeetingsService(
+        prisma,
+        mkConfig(),
+        notification,
+        {} as any,
+      );
+
+      const result = await service.markConversationDone('proc-1', 'spec-1');
+
+      expect(result.processTransition).toEqual(
+        expect.objectContaining({
+          advanced: false,
+          status: changedMeanwhile.status,
+          requires_product_selection: false,
+        }),
+      );
+      expect(prisma.process.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it('acrescenta a nota às notas lidas depois do lock', async () => {
+    const process = mkProcess({
+      product_type: null,
+      car_id: null,
+      notes: 'nota antiga',
+      meeting_session: {
+        id: 'meeting-1',
+        process_id: 'proc-1',
+        meet_link: 'https://meet.google.com/abc-defg-hij',
+        started_at: new Date('2026-01-01T10:00:00.000Z'),
+        ended_at: new Date('2026-01-01T11:00:00.000Z'),
+      },
+    });
+    const prisma = mkPrisma(process);
+    const runTransaction = prisma.$transaction.getMockImplementation();
+    prisma.$transaction.mockImplementation((callback: any) =>
+      runTransaction((tx: any) => {
+        tx.process.findUnique.mockResolvedValue({
+          ...process,
+          notes: 'nota nova',
+        });
+        return callback(tx);
+      }),
+    );
+    const service = new MeetingsService(
+      prisma,
+      mkConfig(),
+      notification,
+      {} as any,
+    );
+
+    await service.markConversationDone('proc-1', 'spec-1');
+
+    const { notes } = prisma.process.updateMany.mock.calls[0][0].data;
+    expect(notes).toMatch(/^nota nova\n\nConversa concluída/);
+  });
 
   it.each([
     [ProcessStatus.PROCESSING_CONTRACT, false],
