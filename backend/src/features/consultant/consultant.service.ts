@@ -32,6 +32,7 @@ export class ConsultantService {
       where: {
         consultant_id: consultantId,
         role: 'CUSTOMER',
+        is_active: true,
       },
       select: {
         id: true,
