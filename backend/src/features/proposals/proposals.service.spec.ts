@@ -150,12 +150,7 @@ function setup() {
     record: jest.fn().mockResolvedValue(undefined),
     listProposalCreators: jest.fn().mockResolvedValue([]),
   } as any;
-  const service = new ProposalsService(
-    prisma,
-    settings,
-    notifications,
-    audit,
-  );
+  const service = new ProposalsService(prisma, settings, notifications, audit);
 
   return {
     service,
@@ -509,6 +504,122 @@ describe('ProposalsService — snapshot e mínimo dinâmico', () => {
     ).rejects.toThrow(ForbiddenException);
 
     expect(transactionProposalCreate).not.toHaveBeenCalled();
+  });
+
+  describe('contraproposta a uma proposta do especialista', () => {
+    const counterDto = {
+      process_id: 'process-1',
+      proposed_value: 90000,
+      counter_to_id: 'proposal-1',
+    };
+
+    function setupSpecialistProposal() {
+      const context = setup();
+      const pending = proposalFixture({
+        proposed_by_id: 'specialist-1',
+        proposed_to_id: 'client-1',
+        proposed_by: { id: 'specialist-1' },
+      });
+      context.prisma.process.findUnique.mockResolvedValue(
+        processFixture({
+          client: { ...processFixture().client, consultant_id: 'consultant-1' },
+          proposals: [pending],
+        }),
+      );
+      context.prisma.negotiationProposal.findUnique.mockResolvedValue(pending);
+      return context;
+    }
+
+    it.each(['client-1', 'consultant-1'])(
+      'aceita a resposta do lado do cliente (%s)',
+      async (userId) => {
+        const {
+          service,
+          transactionProposalCreate,
+          transactionProposalUpdateMany,
+        } = setupSpecialistProposal();
+
+        await service.create(counterDto, userId);
+
+        // A original continua endereçada ao cliente, mesmo se o consultor responde
+        expect(transactionProposalUpdateMany).toHaveBeenCalledWith({
+          where: {
+            id: 'proposal-1',
+            process_id: 'process-1',
+            proposed_to_id: 'client-1',
+            status: ProposalStatus.PENDING,
+          },
+          data: { status: ProposalStatus.COUNTERED },
+        });
+        expect(transactionProposalCreate).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              proposed_by_id: userId,
+              proposed_to_id: 'specialist-1',
+              counter_to_id: 'proposal-1',
+            }),
+          }),
+        );
+      },
+    );
+
+    it('recusa o consultor de outro cliente', async () => {
+      const {
+        service,
+        transactionProposalCreate,
+        transactionProposalUpdateMany,
+      } = setupSpecialistProposal();
+
+      await expect(service.create(counterDto, 'consultant-2')).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(transactionProposalUpdateMany).not.toHaveBeenCalled();
+      expect(transactionProposalCreate).not.toHaveBeenCalled();
+    });
+
+    it('recusa o especialista respondendo à própria proposta', async () => {
+      const {
+        service,
+        transactionProposalCreate,
+        transactionProposalUpdateMany,
+      } = setupSpecialistProposal();
+
+      await expect(
+        service.create(counterDto, 'specialist-1'),
+      ).rejects.toMatchObject({
+        response: {
+          error: { message: 'Aguarde a resposta da proposta anterior' },
+        },
+      });
+      expect(transactionProposalUpdateMany).not.toHaveBeenCalled();
+      expect(transactionProposalCreate).not.toHaveBeenCalled();
+    });
+
+    it('recusa o consultor respondendo à proposta endereçada ao especialista', async () => {
+      const {
+        service,
+        prisma,
+        transactionProposalCreate,
+        transactionProposalUpdateMany,
+      } = setupSpecialistProposal();
+      // Pendente que não é a última do processo: só a regra do destinatário barra
+      prisma.process.findUnique.mockResolvedValue(
+        processFixture({
+          client: { ...processFixture().client, consultant_id: 'consultant-1' },
+        }),
+      );
+      prisma.negotiationProposal.findUnique.mockResolvedValue(
+        proposalFixture({ proposed_to_id: 'specialist-1' }),
+      );
+
+      await expect(
+        service.create(counterDto, 'consultant-1'),
+      ).rejects.toMatchObject({
+        response: { error: { code: 'COUNTER_PROPOSAL_RECIPIENT_MISMATCH' } },
+      });
+      expect(transactionProposalUpdateMany).not.toHaveBeenCalled();
+      expect(transactionProposalCreate).not.toHaveBeenCalled();
+    });
   });
 
   it('does not create a counterproposal when the conditional PENDING claim is lost', async () => {

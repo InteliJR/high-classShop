@@ -24,6 +24,10 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Public()
+  @UseGuards(RateLimitGuard)
+  // Cada cadastro envia e-mail. Folga sobre o login: clientes no mesmo Wi-Fi
+  // (ex.: evento) dividem o IP.
+  @RateLimit({ windowMs: 900, max: 10 }) // 10 tentativas por 15 minutos
   @Post('register')
   async register(@Body() body: auth.UserRegisterDto) {
     const { user } = await this.authService.register(body);

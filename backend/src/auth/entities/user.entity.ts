@@ -107,7 +107,7 @@ export class UserEntity
   consultant?: ConsultantBranding | null;
 
   @Exclude()
-  password_hash: string;
+  password_hash?: string;
 
   @Expose()
   created_at: Date;
@@ -128,7 +128,7 @@ export class UserEntity
    * Converte User do Prisma para UserEntity (omitindo campos sensíveis)
    */
   static fromPrisma(
-    user: PrismaUser & {
+    user: Omit<PrismaUser, 'password_hash'> & {
       company?: CompanyBranding | null;
       consultant?: ConsultantBranding | null;
     },

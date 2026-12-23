@@ -132,6 +132,7 @@ export class AuthService {
           mode: 'insensitive',
         },
       },
+      omit: { password_hash: false },
     });
 
     // Realizar a validação se existe um usuário com o e-mail fornecido
@@ -400,6 +401,7 @@ export class AuthService {
   ): Promise<{ message: string }> {
     const user = await this.prismaService.user.findUniqueOrThrow({
       where: { id: userId },
+      omit: { password_hash: false },
     });
 
     const passwordMatch = await bcrypt.compare(
@@ -427,6 +429,7 @@ export class AuthService {
           mode: 'insensitive',
         },
       },
+      omit: { password_hash: false },
     });
 
     if (!user) {
@@ -460,6 +463,7 @@ export class AuthService {
     const payload = this.verifyPasswordResetToken(dto.token);
     const user = await this.prismaService.user.findUnique({
       where: { id: payload.sub },
+      omit: { password_hash: false },
     });
 
     if (!user) {
