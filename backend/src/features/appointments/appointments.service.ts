@@ -1003,8 +1003,8 @@ export class AppointmentsService {
    */
   private mapToResponseEntity(
     appointment: any,
-    client: User,
-    specialist: User,
+    client: Omit<User, 'password_hash'>,
+    specialist: Omit<User, 'password_hash'>,
     product: Car | Boat | Aircraft | null,
   ): AppointmentResponseEntity {
     const entity = new AppointmentResponseEntity();
