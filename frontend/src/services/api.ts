@@ -91,6 +91,9 @@ api.interceptors.response.use(
           serverMessage && !isAuthEndpoint
             ? serverMessage
             : "Conflito: o registro já existe.";
+      } else if (status === 429) {
+        err.friendlyMessage =
+          serverMessage || "Muitas tentativas. Aguarde alguns minutos e tente de novo.";
       } else if (status && status >= 500) {
         err.friendlyMessage =
           "Serviço temporariamente indisponível. Tente novamente em instantes.";

@@ -52,7 +52,7 @@ export default function Login() {
       }
       return;
     } catch (error: any) {
-      alert(error?.friendlyMessage || "Credenciais invalidas. Verifique e tente novamente.");
+      alert(error?.friendlyMessage || "Credenciais inválidas. Verifique e tente novamente.");
     }
   };
 
