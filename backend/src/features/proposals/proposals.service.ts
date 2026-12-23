@@ -189,6 +189,8 @@ export class ProposalsService {
         const isConsultantOfClient =
           !context && process.client?.consultant_id === userId;
         const isOnClientSide = isClient || isConsultantOfClient;
+        // Propostas ao lado do cliente são sempre endereçadas ao cliente, mesmo quando o consultor responde
+        const recipientId = isOnClientSide ? process.client_id : partyUserId;
 
         if (!isClient && !isSpecialist && !isConsultantOfClient) {
           this.logger.warn(
@@ -339,7 +341,7 @@ export class ProposalsService {
             });
           }
 
-          if (originalProposal.proposed_to_id !== partyUserId) {
+          if (originalProposal.proposed_to_id !== recipientId) {
             throw new ForbiddenException({
               success: false,
               error: {
@@ -362,7 +364,7 @@ export class ProposalsService {
             where: {
               id: dto.counter_to_id,
               process_id: dto.process_id,
-              proposed_to_id: partyUserId,
+              proposed_to_id: recipientId,
               status: ProposalStatus.PENDING,
             },
             data: { status: ProposalStatus.COUNTERED },
