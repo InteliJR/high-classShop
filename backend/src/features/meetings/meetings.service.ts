@@ -334,26 +334,49 @@ export class MeetingsService {
     const previousStatus = process.status as ProcessStatus;
 
     if (!hasProduct) {
-      await this.prismaService.$transaction(async (tx) => {
+      const current = await this.prismaService.$transaction(async (tx) => {
         await acquireSpecialistScheduleLock(tx, process.specialist_id);
-        await completeHeldAppointment(tx, process.appointment_id);
-        await tx.process.updateMany({
-          where: { id: processId, removed_at: null },
-          data: {
-            notes: process.notes
-              ? `${process.notes}\n\nConversa concluída com cliente (${new Date().toISOString()}). Aguardando seleção de produto.`
-              : `Conversa concluída com cliente (${new Date().toISOString()}). Aguardando seleção de produto.`,
+        // Escolher o produto e recusar usam o mesmo lock: enquanto ele era
+        // aguardado, a etapa, o produto e as notas podem ter mudado.
+        const locked = await tx.process.findUnique({
+          where: { id: processId },
+          select: {
+            status: true,
+            notes: true,
+            product_type: true,
+            removed_at: true,
           },
         });
+        if (!locked || locked.removed_at) {
+          throw new NotFoundException('Processo não encontrado');
+        }
+        await completeHeldAppointment(tx, process.appointment_id);
+
+        const requiresProductSelection =
+          !locked.product_type &&
+          locked.status !== ProcessStatus.REJECTED &&
+          locked.status !== ProcessStatus.COMPLETED;
+        if (requiresProductSelection) {
+          const note = `Conversa concluída com cliente (${new Date().toISOString()}). Aguardando seleção de produto.`;
+          await tx.process.updateMany({
+            where: { id: processId, removed_at: null },
+            data: { notes: locked.notes ? `${locked.notes}\n\n${note}` : note },
+          });
+        }
+        return {
+          status: locked.status as ProcessStatus,
+          requiresProductSelection,
+        };
       });
 
       return {
         advanced: false,
         previous_status: previousStatus,
-        status: previousStatus,
-        requires_product_selection: true,
-        message:
-          'Conversa marcada como concluída. Selecione um produto para seguir com a negociação.',
+        status: current.status,
+        requires_product_selection: current.requiresProductSelection,
+        message: current.requiresProductSelection
+          ? 'Conversa marcada como concluída. Selecione um produto para seguir com a negociação.'
+          : 'Conversa concluída. O processo já está em etapa posterior.',
       };
     }
 

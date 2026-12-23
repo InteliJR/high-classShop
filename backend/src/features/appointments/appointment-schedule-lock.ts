@@ -47,7 +47,9 @@ export async function acquireSpecialistScheduleLock(
  * então repetir a chamada é inofensivo.
  */
 export async function completeHeldAppointment(
-  tx: Pick<Prisma.TransactionClient, 'appointment'>,
+  tx: {
+    appointment: Pick<Prisma.TransactionClient['appointment'], 'updateMany'>;
+  },
   appointmentId: string | null,
 ): Promise<void> {
   if (!appointmentId) return;

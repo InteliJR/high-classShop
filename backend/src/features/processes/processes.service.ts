@@ -1823,7 +1823,13 @@ export class ProcessesService {
           car: true,
           boat: true,
           aircraft: true,
-          meeting_session: { select: { ended_at: true } },
+          meeting_session: {
+            select: {
+              ended_at: true,
+              started_at: true,
+              calendar_event_id: true,
+            },
+          },
         },
       });
       this.assertRepresentedSpecialist(
@@ -2010,10 +2016,15 @@ export class ProcessesService {
         });
       }
 
-      // Produto pode ser escolhido antes da reunião; nesse caso o horário
-      // continua ocupado na agenda do especialista.
+      // Produto pode ser escolhido antes ou durante a reunião; nesses casos o
+      // horário continua ocupado na agenda do especialista.
+      const meetingSession = processForAssignment.meeting_session;
+      const isMeetingOpen =
+        Boolean(meetingSession && !meetingSession.ended_at) &&
+        !isStaleMeetingInitializationClaim(meetingSession);
       if (
-        hasMeetingTakenPlace(appointment, processForAssignment.meeting_session)
+        !isMeetingOpen &&
+        hasMeetingTakenPlace(appointment, meetingSession)
       ) {
         await completeHeldAppointment(tx, appointment.id);
       }

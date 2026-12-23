@@ -1086,6 +1086,26 @@ describe('ProcessesService — snapshot de entrada na negociação', () => {
       null,
       0,
     ],
+    [
+      'o horário já passou, mas a reunião está em andamento',
+      { appointment_datetime: new Date('2026-01-01T10:00:00.000Z') },
+      {
+        ended_at: null,
+        started_at: new Date('2026-01-01T10:00:00.000Z'),
+        calendar_event_id: 'spaces/abc',
+      },
+      0,
+    ],
+    [
+      'o horário já passou e a sala nunca chegou a ser criada',
+      { appointment_datetime: new Date('2026-01-01T10:00:00.000Z') },
+      {
+        ended_at: null,
+        started_at: new Date('2026-01-01T10:00:00.000Z'),
+        calendar_event_id: 'meeting-init:abandonada',
+      },
+      1,
+    ],
   ])(
     'ao escolher o produto na consultoria, trata o agendamento quando %s',
     async (_label, appointment, meetingSession, expectedUpdates) => {
