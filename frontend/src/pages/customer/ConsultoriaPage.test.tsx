@@ -28,9 +28,9 @@ async function submitReason(value = reason) {
   // Com Calendly o botão leva à agenda (#275).
   fireEvent.click(screen.getByRole("button", { name: /^(Enviar solicitação|Escolher data e horário)$/ }));
 }
-function renderPage() {
+function renderPage(url = "/consultoria?type=CAR") {
   const context = { user: { id: "customer-1", name: "Cliente", surname: "Teste", email: "cliente@example.com", role: "CUSTOMER" } } as AuthContextProps;
-  return render(<AuthContext.Provider value={context}><MemoryRouter initialEntries={["/consultoria?type=CAR"]}><Routes>
+  return render(<AuthContext.Provider value={context}><MemoryRouter initialEntries={[url]}><Routes>
     <Route path="/consultoria" element={<ConsultoriaPage />} />
     <Route path="/customer/processes" element={<p>Meus processos</p>} />
   </Routes></MemoryRouter></AuthContext.Provider>);
@@ -96,6 +96,16 @@ describe("ConsultoriaPage capability", () => {
     expect(alert.textContent).toContain("cancelado");
     expect(alert.className).toContain("bg-status-bad-wash");
     expect(alert.className).not.toContain("bg-status-ok-wash");
+  });
+
+  it("closes the category window without a category and lets the client reopen it", async () => {
+    renderPage("/consultoria");
+    fireEvent.click(await screen.findByRole("button", { name: "Fechar modal" }));
+    expect(screen.queryByText("Qual tipo de consultoria você deseja?")).toBeNull();
+    // Sem categoria a página mostra os especialistas de todas.
+    expect(screen.getByRole("button", { name: "Solicitar Reunião" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Trocar categoria" }));
+    expect(screen.getByText("Qual tipo de consultoria você deseja?")).toBeTruthy();
   });
 
   it("collects the reason before registering a request and does not repeat account fields", async () => {

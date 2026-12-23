@@ -277,11 +277,7 @@ export default function ConsultoriaPage() {
         isOpen={isTypeModalOpen}
         title="Qual tipo de consultoria você deseja?"
         description="Escolha a categoria para ver especialistas da área certa."
-        onClose={() => {
-          if (selectedType) {
-            setIsTypeModalOpen(false);
-          }
-        }}
+        onClose={() => setIsTypeModalOpen(false)}
         onSelect={handleSelectConsultancyType}
       />
     </div>
