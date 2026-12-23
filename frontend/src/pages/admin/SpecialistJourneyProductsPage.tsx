@@ -6,14 +6,11 @@ import {
   getAdminSpecialistProducts,
   importAdminCatalogCsv,
   previewAdminCatalogCsv,
-  transferAdminProduct,
+  setAdminProductActive,
   type AdminCatalogProduct,
   type CsvImportPreview,
   type ProductImportMode,
 } from "../../services/admin-specialist-journey.service";
-import { deleteCar } from "../../services/cars.service";
-import { deleteBoat } from "../../services/boats.service";
-import { deleteAircraft } from "../../services/aircrafts.service";
 import {
   getSpecialists,
   type Specialist,
@@ -21,6 +18,7 @@ import {
 import { formatCurrency } from "../../lib/currency";
 import Button from "../../components/ui/button";
 import { Alert } from "../../components/ui/alert";
+import ProductTransferAction from "../../components/admin/ProductTransferAction";
 
 export default function SpecialistJourneyProductsPage() {
   const context = useAdminSpecialistJourney();
@@ -36,8 +34,6 @@ export default function SpecialistJourneyProductsPage() {
   const [syncConfirmed, setSyncConfirmed] = useState(false);
   const [importing, setImporting] = useState(false);
   const [specialists, setSpecialists] = useState<Specialist[]>([]);
-  const [transferringId, setTransferringId] = useState<string | null>(null);
-  const [transferTo, setTransferTo] = useState("");
 
   useEffect(() => {
     void getSpecialists()
@@ -52,7 +48,14 @@ export default function SpecialistJourneyProductsPage() {
     setLoading(true);
     setError(null);
     try {
-      const result = await getAdminSpecialistProducts(productType, nextPage, 20);
+      // Sem o especialista, o backend devolveria a lista geral de todos.
+      const result = await getAdminSpecialistProducts(
+        productType,
+        nextPage,
+        20,
+        undefined,
+        { specialistId: context.targetSpecialistId },
+      );
       setProducts(result.products);
       setPage(result.pagination.current_page);
       setTotalPages(Math.max(1, Math.ceil(result.pagination.total_pages)));
@@ -70,41 +73,24 @@ export default function SpecialistJourneyProductsPage() {
     void load(1);
   }, [context.targetSpecialistId]);
 
-  const remove = async (id: string) => {
-    if (!window.confirm("Desativar este produto do catálogo?")) return;
-    if (productType === "CAR") await deleteCar(id);
-    else if (productType === "BOAT") await deleteBoat(id);
-    else await deleteAircraft(id);
-    await load();
-  };
-
-  const transferTargets = specialists.filter(
-    (item) =>
-      item.is_active !== false &&
-      item.speciality === productType &&
-      item.id !== context.targetSpecialistId,
-  );
-
-  const transfer = async (id: string) => {
-    const target = transferTargets.find((item) => item.id === transferTo);
-    if (!target) return;
-    if (
-      !window.confirm(
-        `Transferir este produto para ${target.name} ${target.surname}?`,
-      )
-    ) {
-      return;
-    }
+  const setActive = async (id: string, active: boolean) => {
+    const question = active
+      ? "Reativar este produto no catálogo?"
+      : "Desativar este produto do catálogo?";
+    if (!window.confirm(question)) return;
     setError(null);
     try {
-      await transferAdminProduct(productType, id, target.id);
-      setTransferringId(null);
-      setTransferTo("");
+      await setAdminProductActive(
+        productType,
+        id,
+        active,
+        context.targetSpecialistId,
+      );
       await load();
     } catch (caught) {
       setError(
         (caught as { friendlyMessage?: string })?.friendlyMessage ??
-          "Não foi possível transferir o produto.",
+          "Não foi possível alterar o produto.",
       );
     }
   };
@@ -267,34 +253,22 @@ export default function SpecialistJourneyProductsPage() {
                   <td className="py-3">{formatCurrency(product.valor, product.currency)}</td>
                   <td className="py-3 capitalize">{product.estado ?? "-"}</td>
                   <td className="py-3">
-                    <span className={`rounded-full px-2 py-1 text-xs ${product.is_active ? "bg-status-good-wash text-status-good" : "bg-border-soft text-muted"}`}>
+                    <span className={`rounded-full px-2 py-1 text-xs ${product.is_active ? "bg-status-ok-wash text-status-ok" : "bg-border-soft text-muted"}`}>
                       {product.is_active ? "Ativo" : "Inativo"}
                     </span>
                   </td>
                   <td className="py-3 text-right">
-                    {transferringId === product.id ? (
-                      <span className="inline-flex flex-wrap items-center justify-end gap-2">
-                        <select
-                          aria-label="Novo especialista responsável"
-                          value={transferTo}
-                          onChange={(event) => setTransferTo(event.target.value)}
-                          className="rounded-lg border border-border bg-surface px-2 py-1 text-sm"
-                        >
-                          <option value="">Selecione o especialista</option>
-                          {transferTargets.map((item) => (
-                            <option key={item.id} value={item.id}>{item.name} {item.surname}</option>
-                          ))}
-                        </select>
-                        <button className="text-ink underline disabled:opacity-50" disabled={!transferTo} onClick={() => void transfer(product.id)}>Confirmar</button>
-                        <button className="text-muted underline" onClick={() => setTransferringId(null)}>Cancelar</button>
-                      </span>
-                    ) : (
-                      <>
                         <button className="mr-3 text-ink underline" onClick={() => navigate(`/admin/journey/products/edit/${productType.toLowerCase()}s/${product.id}`)}>Editar</button>
-                        <button className="mr-3 text-ink underline" onClick={() => { setTransferringId(product.id); setTransferTo(""); }}>Transferir</button>
-                        {product.is_active && <button className="text-status-bad underline" onClick={() => void remove(product.id)}>Desativar</button>}
-                      </>
-                    )}
+                        <ProductTransferAction
+                          productType={productType}
+                          product={product}
+                          specialists={specialists}
+                          onTransferred={() => void load()}
+                          onError={setError}
+                        />
+                        {product.is_active
+                          ? <button className="text-status-bad underline" onClick={() => void setActive(product.id, false)}>Desativar</button>
+                          : <button className="text-ink underline" onClick={() => void setActive(product.id, true)}>Reativar</button>}
                   </td>
                 </tr>
               ))}

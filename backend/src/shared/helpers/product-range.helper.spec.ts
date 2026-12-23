@@ -1,8 +1,37 @@
 import {
+  applyCurrencyFilter,
   applyRangeFilters,
   buildRangeCondition,
   toFilterNumber,
 } from './product-range.helper';
+
+// #272: sem cotação, faixa de preço só compara produtos da mesma moeda.
+describe('product-range.helper — moeda', () => {
+  it.each([
+    ['faixa sem moeda vale em BRL', { valor: { lte: 1 } }, undefined, 'BRL'],
+    ['faixa em USD', { valor: { gte: 1 } }, 'USD', 'USD'],
+    ['moeda vazia na faixa vale em BRL', { valor: { gte: 1 } }, '', 'BRL'],
+    ['moeda repetida igual vale', { valor: { gte: 1 } }, ['USD', 'USD'], 'USD'],
+    ['moeda sem faixa filtra', {}, 'USD', 'USD'],
+    ['sem faixa nem moeda não filtra', {}, undefined, undefined],
+  ])('%s', (_name, where: Record<string, unknown>, currency, expected) => {
+    applyCurrencyFilter(where, currency);
+    expect(where.currency).toBe(expected);
+  });
+
+  it.each([
+    ['EUR com faixa', { valor: { gte: 1 } }, 'EUR'],
+    ['EUR sem faixa', {}, 'EUR'],
+    ['moedas diferentes repetidas', {}, ['USD', 'BRL']],
+  ])(
+    'moeda inválida é 400: %s',
+    (_name, where: Record<string, unknown>, currency) => {
+      expect(() => applyCurrencyFilter(where, currency)).toThrow(
+        'Moeda inválida: use BRL ou USD.',
+      );
+    },
+  );
+});
 
 describe('product-range.helper', () => {
   it('converte texto numérico da query em número', () => {

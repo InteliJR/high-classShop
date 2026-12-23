@@ -17,6 +17,7 @@ import { jwtConstants } from 'src/auth/constants';
 import { SesService } from 'src/aws/ses.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { XlsxImportService } from 'src/shared/services/xlsx-import.service';
+import { getFrontendUrl } from 'src/shared/utils/frontend-url';
 
 interface Scope {
   companyId: string | null;
@@ -292,7 +293,7 @@ export class ConsultantInviteJobsService
       },
     });
 
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    const frontendUrl = getFrontendUrl();
 
     for (const item of job.items) {
       if (

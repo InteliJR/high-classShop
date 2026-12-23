@@ -16,7 +16,11 @@ interface Props {
   icon: React.ReactNode;
   /** Texto exibido — pode ser formatado (ex.: telefone com máscara). */
   label: string;
-  /** Valor efetivamente copiado — cru, sem formatação. */
+  /**
+   * Valor efetivamente copiado. Telefones são copiados já formatados
+   * (`formatPhone`), igual ao exibido: o número cru com 55 colado num campo
+   * com `applyPhoneMask` viraria "(55) 11987-6543".
+   */
   value: string;
   /** Descrição para leitores de tela, ex.: "e-mail do cliente". */
   description: string;

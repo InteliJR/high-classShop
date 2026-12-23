@@ -4,6 +4,7 @@ import { getCars } from "../../services/cars.service.ts";
 import { getBoats } from "../../services/boats.service.ts";
 import { getAircrafts } from "../../services/aircrafts.service.ts";
 import type { PaginationMeta, Product } from "../../types/types.ts";
+import { currencySymbol, type ProductCurrency } from "../../lib/currency.ts";
 import {
   ChevronLeft,
   ChevronRight,
@@ -37,6 +38,8 @@ interface ProductFilters {
   ano_max?: number;
   preco_min?: number;
   preco_max?: number;
+  // Sem cotação na plataforma, a faixa de preço vale numa moeda só (#272).
+  currency?: ProductCurrency;
 }
 
 const EMPTY_FILTERS: ProductFilters = {};
@@ -159,7 +162,13 @@ export default function Catalog() {
   // dispara o refetch (o useEffect já reage à mudança de `filter`)
   function applyFilters(event: React.FormEvent) {
     event.preventDefault();
-    setFilter(filterDraft);
+    // Moeda só filtra junto com uma faixa de preço; sem faixa, vale tudo.
+    const hasPriceRange =
+      filterDraft.preco_min !== undefined || filterDraft.preco_max !== undefined;
+    setFilter({
+      ...filterDraft,
+      currency: hasPriceRange ? (filterDraft.currency ?? "BRL") : undefined,
+    });
     setPage(1);
     setFilterModal(false);
   }
@@ -178,6 +187,7 @@ export default function Catalog() {
   }
 
   const title = titles[category || ""] || "Catálogo";
+  const draftCurrency: ProductCurrency = filterDraft.currency ?? "BRL";
   return (
     <div className="flex flex-col gap-8 mx-auto w-full">
       <PageHeader
@@ -329,6 +339,31 @@ export default function Catalog() {
                   placeholder="Ex: 2024"
                 />
               </div>
+              <div className="col-span-full">
+                <label
+                  htmlFor="filter-currency"
+                  className="block text-sm font-medium text-ink-soft mb-1"
+                >
+                  Moeda do preço
+                </label>
+                <select
+                  id="filter-currency"
+                  value={draftCurrency}
+                  onChange={(e) =>
+                    setFilterDraft((prev) => ({
+                      ...prev,
+                      currency: e.target.value as ProductCurrency,
+                    }))
+                  }
+                  className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink"
+                >
+                  <option value="BRL">Real (R$)</option>
+                  <option value="USD">Dólar (US$)</option>
+                </select>
+                <p className="mt-1 text-xs text-ink-soft">
+                  Com preço preenchido, só aparecem produtos nesta moeda.
+                </p>
+              </div>
               <div>
                 <label
                   htmlFor="filter-preco-min"
@@ -343,7 +378,7 @@ export default function Catalog() {
                   onChange={(e) =>
                     updateDraftNumber("preco_min", e.target.value)
                   }
-                  placeholder="R$"
+                  placeholder={currencySymbol(draftCurrency)}
                 />
               </div>
               <div>
@@ -360,7 +395,7 @@ export default function Catalog() {
                   onChange={(e) =>
                     updateDraftNumber("preco_max", e.target.value)
                   }
-                  placeholder="R$"
+                  placeholder={currencySymbol(draftCurrency)}
                 />
               </div>
             </div>

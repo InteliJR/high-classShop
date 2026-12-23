@@ -5,7 +5,7 @@ import { useWhitelabel } from "../store/whitelabelStore";
 import {
   PLATFORM_NAME,
   getBrandColors,
-  getUserCompany,
+  getActiveCompany,
   resolveCompanyLogo,
 } from "../utils/branding";
 
@@ -14,8 +14,7 @@ const PLATFORM_FAVICON = "/favicon.png";
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const user = useAuth((state) => state.user);
   const whitelabel = useWhitelabel((state) => state.company);
-  // Usuário logado tem prioridade; visitante anônimo em /i/:slug usa o whitelabel.
-  const company = getUserCompany(user) ?? whitelabel;
+  const company = getActiveCompany(user, whitelabel);
   const { primary, secondary, primaryFg, secondaryFg } = getBrandColors(company);
   const brandLogo = resolveCompanyLogo(company);
 

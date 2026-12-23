@@ -78,6 +78,21 @@ describe("SpecialistContactCard", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
+  it.each([
+    ["11987654321", "(11) 98765-4321", "5511987654321"],
+    ["5511987654321", "(11) 98765-4321", "5511987654321"],
+    ["+55 11 98765-4321", "(11) 98765-4321", "5511987654321"],
+    ["+55 (21) 3265-4321", "(21) 3265-4321", "552132654321"],
+  ])("shows the specialist phone %j as %j with a working WhatsApp link", async (stored, shown, waDigits) => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    render(<SpecialistContactCard process={{ ...process, specialist: { ...process.specialist!, phone: stored } }} />);
+    expect(screen.getByText(shown)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: `Copiar telefone do especialista: ${shown}` }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(shown));
+    expect(screen.getByRole("link", { name: "WhatsApp do especialista" }).getAttribute("href")).toBe(`https://wa.me/${waDigits}`);
+  });
+
   it("keeps a supplied phone available for copying without creating an invalid WhatsApp link", () => {
     render(<SpecialistContactCard process={{ ...process, specialist: { ...process.specialist!, phone: "ramal 42" } }} />);
     expect(screen.getByRole("button", { name: /Copiar telefone do especialista/ })).toBeTruthy();

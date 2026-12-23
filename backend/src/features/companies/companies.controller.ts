@@ -30,7 +30,8 @@ export class CompaniesController {
 
   // ROTAS CRUD PARA ESCRITÓRIOS
 
-  // Rota para buscar todos os escritórios.
+  // Rota para buscar todos os escritórios (traz as comissões de cada um).
+  @Roles(UserRole.ADMIN)
   @Get()
   findAll() {
     // Busca todas as empresas
@@ -45,6 +46,7 @@ export class CompaniesController {
   }
 
   // Rota para buscar consultores de um escritório (lazy loading com paginação).
+  @Roles(UserRole.ADMIN)
   @Get(':id/consultants')
   findConsultants(
     @Param('id') id: string,
@@ -66,6 +68,7 @@ export class CompaniesController {
   }
 
   // Rota para buscar um único escritório pelo seu ID.
+  @Roles(UserRole.ADMIN)
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.companiesService.findOne(id);
@@ -78,7 +81,10 @@ export class CompaniesController {
     return this.companiesService.update(id, body);
   }
 
-  // Rota para gerar link de convite de consultor para um escritório.
+  // Rota para gerar link de convite de consultor para um escritório. Devolve o
+  // link na resposta: aberta, qualquer um se cadastraria como consultor. O
+  // gerente do escritório convida por POST /office/consultants/invite.
+  @Roles(UserRole.ADMIN)
   @Post(':id/invite-consultant')
   @HttpCode(HttpStatus.OK)
   inviteConsultant(@Param('id') id: string, @Body('email') email: string) {

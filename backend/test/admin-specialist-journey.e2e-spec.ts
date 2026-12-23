@@ -215,6 +215,8 @@ describePostgres('ADMIN acting for SPECIALIST journey (HTTP + PostgreSQL)', () =
       },
     );
     const docusign = {
+      templateHasSellerRole: async () => true,
+      hasSellerRecipient: async () => true,
       createEnvelopePreview: async (params: any) => {
         const envelopeId = randomUUID();
         envelopes.set(envelopeId, {

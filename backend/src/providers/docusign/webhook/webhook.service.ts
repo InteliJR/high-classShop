@@ -97,6 +97,19 @@ const TERMINAL_PROVIDER_STATUSES = new Set<ProviderStatus>([
  *   }
  * }
  */
+/**
+ * Link do envelope no painel DocuSign. Em DOCUSIGN_ENV=demo (padrão do
+ * DocusignModule) a conta vive em appdemo.docusign.com; o link fixo de
+ * produção levava o destinatário a uma conta inexistente.
+ */
+export function docusignDocumentUrl(envelopeId: string): string {
+  const host =
+    (process.env.DOCUSIGN_ENV ?? 'demo') === 'prod'
+      ? 'app.docusign.com'
+      : 'appdemo.docusign.com';
+  return `https://${host}/documents/details/${encodeURIComponent(envelopeId)}`;
+}
+
 @Injectable()
 export class DocuSignWebhookService {
   private readonly logger = new Logger(DocuSignWebhookService.name);
@@ -132,9 +145,14 @@ export class DocuSignWebhookService {
    * @returns Status provider correspondente
    */
   private mapEventToProviderStatus(event: string): string | null {
-    return (
-      mapDocusignStatusToProviderStatus(event.replace('envelope-', '')) || null
+    // Só eventos do envelope mudam o contrato. Eventos de destinatário
+    // (recipient-*) e outros desconhecidos caíam no ERROR do mapper, que é
+    // terminal: recusavam o contrato antes de todos assinarem.
+    if (!event.startsWith('envelope-')) return null;
+    const status = mapDocusignStatusToProviderStatus(
+      event.slice('envelope-'.length),
     );
+    return status === ProviderStatus.ERROR ? null : status;
   }
 
   /**
@@ -528,6 +546,7 @@ export class DocuSignWebhookService {
           process: {
             select: {
               removed_at: true,
+              negotiation_currency: true,
               client: { select: { email: true, name: true, surname: true } },
               specialist: {
                 select: { email: true, name: true, surname: true },
@@ -564,7 +583,7 @@ export class DocuSignWebhookService {
                 buyerName,
                 sellerEmail,
                 sellerName,
-                docusignLink: `https://app.docusign.com/documents/details/${envelopeId}`,
+                docusignLink: docusignDocumentUrl(envelopeId),
                 contractId: contract.id,
               })
               .catch((err) => {
@@ -589,6 +608,7 @@ export class DocuSignWebhookService {
                 contractId: contract.id,
                 vehicleModel: vehicleDetails,
                 finalPrice: Number(contractWithDetails.vehicle_price) || 0,
+                currency: contractWithDetails.process?.negotiation_currency,
               })
               .catch((err) => {
                 this.logger.error('Notification failed (non-critical)', {

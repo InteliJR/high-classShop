@@ -1,6 +1,6 @@
 import { useForm } from "react-hook-form";
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../store/authStateManager";
 import CommonProductFields from "./CommonProductFields";
 import CarFields from "./CarFields";
@@ -39,6 +39,7 @@ import { getProductSaveErrorMessage } from "../../lib/product-error-message";
 import { parseCurrencyValue } from "../../lib/currency";
 import { useAdminSpecialistJourney } from "../../contexts/AdminSpecialistJourneyContext";
 import { adminJourneyRoute } from "../../lib/admin-specialist-journey";
+import { productsListRoute } from "../../lib/products-list-return";
 
 type ProductType = "CAR" | "BOAT" | "AIRCRAFT";
 
@@ -70,8 +71,17 @@ export default function ProductForm({
   processId,
 }: ProductFormProps) {
   const navigate = useNavigate();
+  const location = useLocation();
   const user = useAuth((state) => state.user);
   const adminJourney = useAdminSpecialistJourney();
+  // Volta para quem abriu o formulário: a lista geral do admin (returnTo) ou a
+  // lista da jornada/do especialista, na mesma página e busca.
+  const productsListPath =
+    adminJourney?.returnTo ??
+    productsListRoute(
+      adminJourney ? adminJourneyRoute("products") : "/specialist/products",
+      location.state,
+    );
   const userSpeciality = (adminJourney?.specialist.speciality ??
     user?.speciality) as SpecialityType;
   const userRole = user?.role as UserRole;
@@ -309,9 +319,7 @@ export default function ProductForm({
             window.alert(
               "Produto criado, mas não foi possível vinculá-lo automaticamente ao processo. Use a tela de seleção de produto para vinculá-lo manualmente.",
             );
-            navigate(
-              adminJourney ? adminJourneyRoute("products") : "/specialist/products",
-            );
+            navigate(productsListPath);
             return;
           }
         }
@@ -333,9 +341,7 @@ export default function ProductForm({
       }
 
       // Navega para a lista de produtos
-      navigate(
-        adminJourney ? adminJourneyRoute("products") : "/specialist/products",
-      );
+      navigate(productsListPath);
     } catch (error: any) {
       console.error("Erro ao salvar produto:", error);
 
@@ -484,9 +490,7 @@ export default function ProductForm({
         <button
           type="button"
           onClick={() =>
-            navigate(
-              adminJourney ? adminJourneyRoute("products") : "/specialist/products",
-            )
+            navigate(productsListPath)
           }
           className="px-6 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 transition"
           disabled={isSubmitting}

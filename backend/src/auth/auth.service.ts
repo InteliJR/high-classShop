@@ -132,6 +132,7 @@ export class AuthService {
           mode: 'insensitive',
         },
       },
+      omit: { password_hash: false },
     });
 
     // Realizar a validação se existe um usuário com o e-mail fornecido
@@ -400,6 +401,7 @@ export class AuthService {
   ): Promise<{ message: string }> {
     const user = await this.prismaService.user.findUniqueOrThrow({
       where: { id: userId },
+      omit: { password_hash: false },
     });
 
     const passwordMatch = await bcrypt.compare(
@@ -427,15 +429,25 @@ export class AuthService {
           mode: 'insensitive',
         },
       },
+      omit: { password_hash: false },
     });
 
     if (!user) {
       return;
     }
 
-    const token = await this.generatePasswordResetToken(user.id);
+    // Anti-abuso: no máximo 1 e-mail de recuperação por minuto por conta.
+    // A resposta do endpoint é a mesma, então isso não revela se o e-mail existe.
+    if (!this.acquirePasswordResetSlot(user.id)) {
+      return;
+    }
 
-    this.queuePasswordResetEmail({
+    const token = await this.generatePasswordResetToken(
+      user.id,
+      user.password_hash,
+    );
+
+    this.queuePasswordResetEmail(user.id, {
       email: user.email,
       name: [user.name, user.surname].filter(Boolean).join(' '),
       resetToken: token,
@@ -451,17 +463,29 @@ export class AuthService {
     const payload = this.verifyPasswordResetToken(dto.token);
     const user = await this.prismaService.user.findUnique({
       where: { id: payload.sub },
+      omit: { password_hash: false },
     });
 
     if (!user) {
       throw new NotFoundException('Usuário não encontrado');
     }
 
+    // Uso único: o token carrega uma impressão do hash da senha vigente.
+    // Depois que a senha muda (inclusive por este próprio link), ele deixa de valer.
+    if (payload.pwd !== this.passwordFingerprint(user.password_hash)) {
+      throw new UnauthorizedException('Link já utilizado ou expirado');
+    }
+
     const passwordHash = await bcrypt.hash(dto.new_password, 10);
-    await this.prismaService.user.update({
-      where: { id: user.id },
+    // Grava só se a senha ainda é a que gerou o token: com duas requisições
+    // simultâneas usando o mesmo link, só a primeira troca a senha.
+    const { count } = await this.prismaService.user.updateMany({
+      where: { id: user.id, password_hash: user.password_hash },
       data: { password_hash: passwordHash },
     });
+    if (count !== 1) {
+      throw new UnauthorizedException('Link já utilizado ou expirado');
+    }
 
     await this.prismaService.refreshToken.deleteMany({
       where: { user_id: user.id },
@@ -470,9 +494,40 @@ export class AuthService {
     return { message: 'Senha redefinida com sucesso' };
   }
 
-  private async generatePasswordResetToken(userId: string): Promise<string> {
+  private readonly passwordResetRequests = new Map<string, number>();
+  private static readonly PASSWORD_RESET_COOLDOWN_MS = 60 * 1000;
+
+  /** Cooldown em memória por usuário (por instância). */
+  private acquirePasswordResetSlot(userId: string): boolean {
+    const now = Date.now();
+    for (const [id, at] of this.passwordResetRequests) {
+      if (now - at >= AuthService.PASSWORD_RESET_COOLDOWN_MS) {
+        this.passwordResetRequests.delete(id);
+      }
+    }
+    if (this.passwordResetRequests.has(userId)) return false;
+    this.passwordResetRequests.set(userId, now);
+    return true;
+  }
+
+  private passwordFingerprint(passwordHash: string | null | undefined): string {
+    return crypto
+      .createHash('sha256')
+      .update(passwordHash ?? '')
+      .digest('hex')
+      .slice(0, 16);
+  }
+
+  private async generatePasswordResetToken(
+    userId: string,
+    passwordHash: string | null | undefined,
+  ): Promise<string> {
     return this.jwtService.signAsync(
-      { sub: userId, purpose: 'reset' },
+      {
+        sub: userId,
+        purpose: 'reset',
+        pwd: this.passwordFingerprint(passwordHash),
+      },
       {
         secret: this.getPasswordResetSecret(),
         expiresIn: '15m',
@@ -693,14 +748,24 @@ export class AuthService {
     });
   }
 
-  private queuePasswordResetEmail(data: {
-    email: string;
-    name: string;
-    resetToken: string;
-    expiresInMinutes: number;
-  }): void {
+  private queuePasswordResetEmail(
+    userId: string,
+    data: {
+      email: string;
+      name: string;
+      resetToken: string;
+      expiresInMinutes: number;
+    },
+  ): void {
     setImmediate(() => {
-      this.notificationService.sendPasswordResetEmail(data).catch(() => {});
+      this.notificationService
+        .sendPasswordResetEmail(data)
+        .catch(() => false)
+        .then((sent) => {
+          // Se o e-mail não saiu (circuit breaker, erro do SES), libera o
+          // cooldown para a pessoa poder pedir de novo na hora.
+          if (!sent) this.passwordResetRequests.delete(userId);
+        });
     });
   }
 

@@ -2,7 +2,7 @@ import axios from "axios";
 import { useAuth } from "../store/authStateManager";
 import {
   attachAdminSpecialistTarget,
-  readAdminSpecialistTarget,
+  readAdminSpecialistRequestTarget,
 } from "../lib/admin-specialist-journey";
 
 // Instanciar a origem das rquisições para a api
@@ -24,7 +24,7 @@ api.interceptors.request.use((config) => {
   return attachAdminSpecialistTarget(
     config,
     auth.user?.role,
-    readAdminSpecialistTarget(),
+    readAdminSpecialistRequestTarget(),
   );
 });
 
@@ -91,6 +91,9 @@ api.interceptors.response.use(
           serverMessage && !isAuthEndpoint
             ? serverMessage
             : "Conflito: o registro já existe.";
+      } else if (status === 429) {
+        err.friendlyMessage =
+          serverMessage || "Muitas tentativas. Aguarde alguns minutos e tente de novo.";
       } else if (status && status >= 500) {
         err.friendlyMessage =
           "Serviço temporariamente indisponível. Tente novamente em instantes.";

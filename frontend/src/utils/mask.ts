@@ -78,6 +78,9 @@ export function applyRgMask(value: string): string {
 /**
  * Aplica máscara de telefone local: (##) ####-#### (8 dígitos) ou
  * (##) #####-#### (9 dígitos), enquanto o usuário digita.
+ *
+ * Para exibir um telefone já salvo use `formatPhone`: esta máscara corta
+ * em 11 dígitos e transformaria "5511987654321" em "(55) 11987-6543".
  */
 export function applyPhoneMask(value: string): string {
   const digits = stripFormatting(value).slice(0, 11);
@@ -87,4 +90,51 @@ export function applyPhoneMask(value: string): string {
   if (local.length < 8) return `(${digits.slice(0, 2)}) ${local}`;
   if (local.length === 8) return `(${digits.slice(0, 2)}) ${local.slice(0, 4)}-${local.slice(4)}`;
   return `(${digits.slice(0, 2)}) ${local.slice(0, 5)}-${local.slice(5)}`;
+}
+
+/**
+ * Reduz um telefone salvo aos dígitos locais brasileiros (DDD + número,
+ * 10 ou 11 dígitos), aceitando o código do país 55 na frente — com ou sem
+ * "+", espaços, parênteses ou traços. Retorna `null` quando o valor não é
+ * um telefone brasileiro reconhecível (ex.: "+1 ...", ramal, lixo).
+ *
+ * Fonte única da regra usada pela exibição (`formatPhone`) e pelo link do
+ * WhatsApp, para que os dois nunca discordem sobre o mesmo número.
+ */
+export function toBrazilianLocalPhone(value: string | null | undefined): string | null {
+  const raw = value?.trim() ?? "";
+  if (!raw) return null;
+  const digits = stripFormatting(raw);
+  const hasCountryPrefix = raw.startsWith("+");
+  // Sem "+", 10–11 dígitos já são DDD + número (inclusive DDD 55, RS).
+  if (!hasCountryPrefix && /^\d{10,11}$/.test(digits)) return digits;
+  // Com ou sem "+", 55 + 10–11 dígitos é o mesmo número com código do país.
+  // "+" seguido de outro código de país não é número brasileiro.
+  if (/^55\d{10,11}$/.test(digits)) return digits.slice(2);
+  return null;
+}
+
+/**
+ * Formata um telefone salvo para exibição: sempre no padrão local
+ * (##) #####-#### / (##) ####-####, sem "+55", inclusive quando o banco
+ * guarda o número com o código do país. Valores que não são telefone
+ * brasileiro são exibidos como vieram (só sem espaços nas pontas), nunca
+ * truncados ou remontados.
+ */
+export function formatPhone(value: string | null | undefined): string {
+  const local = toBrazilianLocalPhone(value);
+  return local ? applyPhoneMask(local) : (value?.trim() ?? "");
+}
+
+/**
+ * Máscara do campo de telefone quando ele pode vir preenchido com um valor
+ * salvo fora do padrão local (ex.: "+1 415 555 0100"). Sem "+", é a máscara
+ * de digitação de sempre. Com "+", um número brasileiro (+55) vira o formato
+ * local e qualquer outro fica como está: cortar em 11 dígitos o transformaria
+ * num número brasileiro errado, que o perfil salvaria sem aviso.
+ */
+export function applyPhoneInputMask(value: string): string {
+  if (!value.trimStart().startsWith("+")) return applyPhoneMask(value);
+  const local = toBrazilianLocalPhone(value);
+  return local ? applyPhoneMask(local) : value;
 }

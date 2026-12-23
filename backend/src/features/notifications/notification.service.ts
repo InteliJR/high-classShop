@@ -5,6 +5,23 @@ import { SesService } from 'src/aws/ses.service';
 import { randomUUID } from 'crypto';
 import { validateEmail } from 'src/shared/email-validator';
 import { formatCurrency } from 'src/shared/utils/format.utils';
+import { getFrontendUrl } from 'src/shared/utils/frontend-url';
+import {
+  resolveEmailCopyTo,
+  resolveEmailFrom,
+  withEmailCopy,
+} from 'src/aws/email-sender.config';
+import {
+  NON_RETRYABLE_SES_ERRORS,
+  RECIPIENT_SCOPED_SES_ERRORS,
+  sanitizeSubject,
+  withAbortTimeout,
+} from 'src/aws/ses-errors';
+import {
+  EMAIL_FOOTER_TEXT,
+  escapeHtml,
+  renderInviteEmailHtml,
+} from 'src/aws/invite-email.layout';
 import {
   AppointmentConfirmedEmailDto,
   AppointmentCreatedEmailDto,
@@ -26,13 +43,21 @@ import {
   WelcomeEmailDto,
 } from './dto/notification-email.dto';
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
+// Datas/horários dos e-mails sempre no fuso de Brasília: o container
+// (Railway/Docker) roda em UTC por padrão e, sem timeZone explícito, o horário
+// da reunião sairia com 3h a mais.
+const EMAIL_TIME_ZONE = 'America/Sao_Paulo';
+
+/**
+ * Tipos que nunca vão em cópia para a BMF: o link do e-mail dá acesso a uma
+ * conta, então só o destinatário pode recebê-lo. Os demais convites saem pelo
+ * SesService, que não envia cópia.
+ */
+const TYPES_WITHOUT_COPY = new Set(['PASSWORD_RESET', 'ADVISOR_INVITE']);
+
+/** Escapa qualquer valor interpolado em HTML (null/undefined viram ''). */
+function esc(value: unknown): string {
+  return escapeHtml(value === null || value === undefined ? '' : String(value));
 }
 
 // ============================================================================
@@ -57,6 +82,7 @@ export class NotificationService {
   private readonly logger = new Logger(NotificationService.name);
   private readonly sesClient: SESClient;
   private readonly fromEmail: string;
+  private readonly copyToEmail?: string;
   private readonly frontendUrl: string;
   private readonly notificationsEnabled: boolean;
 
@@ -76,15 +102,15 @@ export class NotificationService {
     private readonly configService: ConfigService,
   ) {
     // Reuse SES client from SesService
-    this.sesClient = (this.sesService as any).sesClient;
-    this.fromEmail = this.configService.get(
-      'EMAIL_FROM',
-      'noreply@bmfluxbrokerage.com',
-    );
-    this.frontendUrl = this.configService.get(
-      'FRONTEND_URL',
-      'http://localhost:5173',
-    );
+    this.sesClient = this.sesService.getClient();
+    this.fromEmail = resolveEmailFrom(this.configService);
+    this.copyToEmail = resolveEmailCopyTo(this.configService);
+    if (!this.copyToEmail) {
+      this.logger.warn(
+        'EMAIL_COPY_TO ausente ou inválido: e-mails saem SEM cópia para a BMF',
+      );
+    }
+    this.frontendUrl = getFrontendUrl();
     this.notificationsEnabled =
       this.configService.get('NOTIFICATIONS_ENABLED', 'true') === 'true';
 
@@ -120,21 +146,6 @@ export class NotificationService {
   }
 
   /**
-   * Cria promise com timeout
-   */
-  private withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-    return Promise.race([
-      promise,
-      new Promise<T>((_, reject) =>
-        setTimeout(
-          () => reject(new Error(`Timeout after ${timeoutMs}ms`)),
-          timeoutMs,
-        ),
-      ),
-    ]);
-  }
-
-  /**
    * Delay assíncrono para retry
    */
   private delay(ms: number): Promise<void> {
@@ -156,8 +167,9 @@ export class NotificationService {
     subject: string,
     htmlBody: string,
     textBody: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const correlationId = randomUUID();
+    const copyTo = TYPES_WITHOUT_COPY.has(type) ? undefined : this.copyToEmail;
 
     try {
       const validationResult = validateEmail(recipientEmail);
@@ -168,7 +180,7 @@ export class NotificationService {
           recipient: recipientEmail,
           reason: validationResult.error,
         });
-        return;
+        return false;
       }
 
       // LAYER 1: Circuit Breaker Check
@@ -180,7 +192,7 @@ export class NotificationService {
           failureCount: this.failureCount,
           threshold: this.CIRCUIT_BREAKER_THRESHOLD,
         });
-        return;
+        return false;
       }
 
       // LAYER 2 & 3: Retry with Timeout
@@ -200,9 +212,9 @@ export class NotificationService {
           // Wrap SES call with timeout
           const sendCommand = new SendEmailCommand({
             Source: this.fromEmail,
-            Destination: { ToAddresses: [recipientEmail] },
+            Destination: withEmailCopy(recipientEmail, copyTo),
             Message: {
-              Subject: { Data: subject, Charset: 'UTF-8' },
+              Subject: { Data: sanitizeSubject(subject), Charset: 'UTF-8' },
               Body: {
                 Html: { Data: htmlBody, Charset: 'UTF-8' },
                 Text: { Data: textBody, Charset: 'UTF-8' },
@@ -210,8 +222,8 @@ export class NotificationService {
             },
           });
 
-          const result = await this.withTimeout(
-            this.sesClient.send(sendCommand),
+          const result = await withAbortTimeout(
+            (abortSignal) => this.sesClient.send(sendCommand, { abortSignal }),
             this.EMAIL_TIMEOUT,
           );
 
@@ -226,9 +238,29 @@ export class NotificationService {
             timestamp: new Date().toISOString(),
           });
 
-          return; // Exit on success
+          return true; // Exit on success
         } catch (error) {
           lastError = error as Error;
+
+          if (NON_RETRYABLE_SES_ERRORS.has(lastError.name)) {
+            const recipientScoped = RECIPIENT_SCOPED_SES_ERRORS.has(
+              lastError.name,
+            );
+            if (!recipientScoped) {
+              // Problema de conta/credencial/config: afeta todos os envios
+              this.failureCount++;
+              this.lastFailureTime = Date.now();
+            }
+            this.logger.error(` Email rejected by SES (non-retryable)`, {
+              correlationId,
+              type,
+              recipient: recipientEmail,
+              errorName: lastError.name,
+              finalError: lastError.message,
+              circuitBreakerState: `${this.failureCount}/${this.CIRCUIT_BREAKER_THRESHOLD}`,
+            });
+            return false;
+          }
 
           // Log retry (except on last attempt)
           if (attempt < this.MAX_RETRIES) {
@@ -258,6 +290,7 @@ export class NotificationService {
         circuitBreakerState: `${this.failureCount}/${this.CIRCUIT_BREAKER_THRESHOLD}`,
         timestamp: new Date().toISOString(),
       });
+      return false;
     } catch (error) {
       // Catch unexpected errors (should never happen)
       this.logger.error(` Unexpected error in sendEmailSafely`, {
@@ -265,6 +298,7 @@ export class NotificationService {
         type,
         error: error instanceof Error ? error.message : String(error),
       });
+      return false;
     }
   }
 
@@ -278,6 +312,7 @@ export class NotificationService {
       CONSULTANT: '/consultant/dashboard',
       SPECIALIST: '/specialist/dashboard',
       ADMIN: '/admin/dashboard',
+      OFFICE: '/office/dashboard',
     };
 
     return paths[role] || '/login';
@@ -304,7 +339,7 @@ export class NotificationService {
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Cadastro concluído</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${fullName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(fullName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
             Seu cadastro na BMF Lux Brokerage foi concluído com sucesso.
           </p>
@@ -337,7 +372,7 @@ Seu cadastro na BMF Lux Brokerage foi concluído com sucesso.
 Acesse a plataforma:
 ${destinationUrl}
 
-BMF Lux Brokerage - Marketplace de Bens de Luxo
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely('WELCOME', data.email, subject, html, text);
@@ -382,6 +417,7 @@ BMF Lux Brokerage - Marketplace de Bens de Luxo
             <p style="margin: 8px 0; color: #334155;"><strong>Data:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleDateString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               weekday: 'long',
               year: 'numeric',
               month: 'long',
@@ -390,6 +426,7 @@ BMF Lux Brokerage - Marketplace de Bens de Luxo
             <p style="margin: 8px 0; color: #334155;"><strong>Horário:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleTimeString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               hour: '2-digit',
               minute: '2-digit',
             })}</p>
@@ -421,13 +458,13 @@ Olá ${data.clientName},
 
 O especialista ${data.specialistName} confirmou sua reunião!
 
-Data: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR')}
-Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR')}
+Data: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
+Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
 Produto: ${data.productDetails}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para ver os detalhes da reunião.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -453,7 +490,7 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para ver os detalhes da r
       new Date(date).toLocaleString('pt-BR', {
         dateStyle: 'short',
         timeStyle: 'short',
-        timeZone: 'America/Sao_Paulo',
+        timeZone: EMAIL_TIME_ZONE,
       });
     const previous = formatDateTime(data.previousAppointmentDate);
     const next = formatDateTime(data.appointmentDate);
@@ -466,14 +503,33 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para ver os detalhes da r
       <!DOCTYPE html>
       <html>
       <head><meta charset="UTF-8"></head>
-      <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h2>Horário alterado definitivamente</h2>
-        <p>Olá <strong>${clientName}</strong>,</p>
-        <p>O especialista <strong>${specialistName}</strong> alterou o horário da sua reunião.</p>
-        <p><strong>Horário anterior:</strong> ${previous}</p>
-        <p><strong>Novo horário definitivo:</strong> ${next}</p>
-        <p><strong>Produto:</strong> ${productDetails}</p>
-        <p><a href="${this.frontendUrl}/processes/${processId}">Ver processo</a></p>
+      <body style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #f5f5f5;">
+        <div style="background-color: #1e293b; color: #fff; padding: 30px; text-align: center;">
+          <h1 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: 0.5px;">BMF Lux Brokerage</h1>
+        </div>
+        <div style="padding: 40px 30px; background-color: #ffffff;">
+          <h2 style="color: #1e293b; margin-top: 0;">Horário alterado definitivamente</h2>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${clientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">
+            O especialista <strong>${specialistName}</strong> alterou o horário da sua reunião.
+          </p>
+          <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
+            <p style="margin: 8px 0; color: #334155;"><strong>Horário anterior:</strong> ${previous}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Novo horário definitivo:</strong> ${next}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Produto:</strong> ${productDetails}</p>
+          </div>
+          <div style="text-align: center; margin: 30px 0;">
+            <a href="${this.frontendUrl}/processes/${processId}"
+               style="display: inline-block; background-color: #1e293b; color: #fff;
+                      padding: 14px 32px; text-decoration: none; border-radius: 6px;
+                      font-weight: 600; font-size: 16px;">
+              Ver Processo
+            </a>
+          </div>
+        </div>
+        <div style="background-color: #f8fafc; padding: 20px; text-align: center; font-size: 13px; color: #64748b; border-top: 1px solid #e2e8f0;">
+          <p style="margin: 0;">BMF Lux Brokerage &mdash; Marketplace de Bens de Luxo</p>
+        </div>
       </body>
       </html>
     `;
@@ -488,6 +544,8 @@ Novo horário definitivo: ${next}
 Produto: ${data.productDetails}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para ver o processo.
+
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -499,12 +557,16 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para ver o processo.
     );
   }
 
-  async sendPasswordResetEmail(data: PasswordResetEmailDto): Promise<void> {
+  /**
+   * E-mail transacional: ignora NOTIFICATIONS_ENABLED de propósito. A flag é um
+   * kill switch de notificações; sem este e-mail o usuário fica trancado fora
+   * da conta e o endpoint forgot-password responde sucesso mesmo assim.
+   */
+  async sendPasswordResetEmail(data: PasswordResetEmailDto): Promise<boolean> {
     if (!this.notificationsEnabled) {
-      this.logger.debug(
-        'Notifications disabled - skipping sendPasswordResetEmail',
+      this.logger.warn(
+        'NOTIFICATIONS_ENABLED=false, mas o e-mail de recuperação de senha é transacional e será enviado mesmo assim',
       );
-      return;
     }
 
     const resetUrl = `${this.frontendUrl.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(
@@ -522,7 +584,7 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para ver o processo.
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Recuperação de Senha</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${data.name}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(data.name)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
             Recebemos uma solicitação para redefinir sua senha. Clique no botão abaixo para criar uma nova senha.
           </p>
@@ -535,7 +597,7 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para ver o processo.
             </a>
           </div>
           <p style="font-size: 16px; color: #334155;">
-            Este link expira em ${data.expiresInMinutes} minutos.
+            Este link expira em ${esc(data.expiresInMinutes)} minutos.
           </p>
           <p style="font-size: 14px; color: #64748b;">
             Se você não solicitou essa alteração, ignore este email.
@@ -563,10 +625,10 @@ Este link expira em ${data.expiresInMinutes} minutos.
 
 Se você não solicitou essa alteração, ignore este email.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
-    await this.sendEmailSafely(
+    return this.sendEmailSafely(
       'PASSWORD_RESET',
       data.email,
       subject,
@@ -607,19 +669,19 @@ Se você não solicitou essa alteração, ignore este email.
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Nova Proposta Recebida</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${data.recipientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(data.recipientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            <strong>${data.proposerName}</strong> enviou uma nova proposta de valor.
+            <strong>${esc(data.proposerName)}</strong> enviou uma nova proposta de valor.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
             <p style="margin: 8px 0; color: #334155;"><strong>Valor Proposto:</strong> ${proposedValue}</p>
             <p style="margin: 8px 0; color: #334155;"><strong>Valor Original:</strong> ${originalValue}</p>
             <p style="margin: 8px 0; color: #334155;"><strong>Percentual:</strong> ${percentageOfOriginal}% do valor original</p>
-            ${data.message ? `<p style="margin: 12px 0 8px 0; color: #334155;"><strong>Mensagem:</strong></p><p style="margin: 0; padding: 12px; background-color: #f1f5f9; border-radius: 4px; color: #334155;">${data.message}</p>` : ''}
+            ${data.message ? `<p style="margin: 12px 0 8px 0; color: #334155;"><strong>Mensagem:</strong></p><p style="margin: 0; padding: 12px; background-color: #f1f5f9; border-radius: 4px; color: #334155;">${esc(data.message)}</p>` : ''}
           </div>
           <p style="font-size: 16px; color: #334155;">Você pode aceitar, rejeitar ou enviar uma contraproposta.</p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${this.frontendUrl}/processes/${data.processId}/negotiation"
+            <a href="${this.frontendUrl}/processes/${esc(data.processId)}/negotiation"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -649,7 +711,7 @@ ${data.message ? `Mensagem: ${data.message}` : ''}
 
 Acesse ${this.frontendUrl}/processes/${data.processId}/negotiation para responder.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -705,21 +767,21 @@ Acesse ${this.frontendUrl}/processes/${data.processId}/negotiation para responde
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Contrato Assinado</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${recipientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(recipientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
             Parabéns! O contrato foi assinado por todas as partes e a transação está concluída.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${data.vehicleModel}</p>
-            <p style="margin: 8px 0; color: #334155;"><strong>Valor Final:</strong> R$ ${data.finalPrice.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</p>
-            ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${otherPartyName}</p>` : ''}
-            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${data.contractId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${esc(data.vehicleModel)}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Valor Final:</strong> ${formatCurrency(data.finalPrice, data.currency)}</p>
+            ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${esc(otherPartyName)}</p>` : ''}
+            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${esc(data.contractId)}</p>
           </div>
           ${
             data.signedPdfUrl
               ? `
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.signedPdfUrl}"
+            <a href="${esc(data.signedPdfUrl)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -752,7 +814,7 @@ Parabéns ${recipientName}!
 O contrato foi assinado por todas as partes e a transação está concluída.
 
 Veículo: ${data.vehicleModel}
-Valor Final: R$ ${data.finalPrice.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+Valor Final: ${formatCurrency(data.finalPrice, data.currency)}
 ${otherPartyName ? `${isBuyer ? 'Vendedor' : 'Comprador'}: ${otherPartyName}` : ''}
 Contrato ID: ${data.contractId}
 
@@ -764,7 +826,7 @@ ${
     : 'A comissão será processada conforme acordado no contrato.'
 }
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -818,6 +880,7 @@ ${
             <p style="margin: 8px 0; color: #334155;"><strong>Data:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleDateString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               weekday: 'long',
               year: 'numeric',
               month: 'long',
@@ -826,6 +889,7 @@ ${
             <p style="margin: 8px 0; color: #334155;"><strong>Horário:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleTimeString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               hour: '2-digit',
               minute: '2-digit',
             })}</p>
@@ -858,14 +922,14 @@ Olá ${data.specialistName},
 
 O cliente ${data.clientName} criou um novo agendamento com você.
 
-Data: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR')}
-Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR')}
+Data: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
+Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
 Cliente: ${data.clientName}
 Produto: ${data.productDetails}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para confirmar.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -903,14 +967,15 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para confirmar.
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Agendamento Cancelado</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${data.recipientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(data.recipientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            Informamos que <strong>${data.cancellerName}</strong> cancelou o agendamento.
+            Informamos que <strong>${esc(data.cancellerName)}</strong> cancelou o agendamento.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
             <p style="margin: 8px 0; color: #334155;"><strong>Data Original:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleDateString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               weekday: 'long',
               year: 'numeric',
               month: 'long',
@@ -919,10 +984,11 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para confirmar.
             <p style="margin: 8px 0; color: #334155;"><strong>Horário:</strong> ${new Date(
               data.appointmentDate,
             ).toLocaleTimeString('pt-BR', {
+              timeZone: EMAIL_TIME_ZONE,
               hour: '2-digit',
               minute: '2-digit',
             })}</p>
-            <p style="margin: 8px 0; color: #334155;"><strong>Produto:</strong> ${data.productDetails}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Produto:</strong> ${esc(data.productDetails)}</p>
             <p style="margin: 8px 0; color: #334155;"><strong>Cancelado por:</strong> ${data.wasClient ? 'Cliente' : 'Especialista'}</p>
           </div>
           ${
@@ -953,8 +1019,8 @@ Olá ${data.recipientName},
 
 ${data.cancellerName} cancelou o agendamento.
 
-Data Original: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR')}
-Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR')}
+Data Original: ${new Date(data.appointmentDate).toLocaleDateString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
+Horário: ${new Date(data.appointmentDate).toLocaleTimeString('pt-BR', { timeZone: EMAIL_TIME_ZONE })}
 Produto: ${data.productDetails}
 Cancelado por: ${data.wasClient ? 'Cliente' : 'Especialista'}
 
@@ -964,7 +1030,7 @@ ${
     : 'Entre em contato conosco se tiver dúvidas ou quiser marcar uma nova reunião.'
 }
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1002,16 +1068,16 @@ ${
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Reunião ${action}</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${consultantName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(consultantName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            A reunião do seu cliente <strong>${data.clientName}</strong> com o especialista
-            <strong>${data.specialistName}</strong> foi ${action}. Você pode acompanhar em nome do cliente.
+            A reunião do seu cliente <strong>${esc(data.clientName)}</strong> com o especialista
+            <strong>${esc(data.specialistName)}</strong> foi ${action}. Você pode acompanhar em nome do cliente.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${data.processId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${esc(data.processId)}</p>
           </div>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.platformMeetingUrl}"
+            <a href="${esc(data.platformMeetingUrl)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1019,7 +1085,7 @@ ${
             </a>
           </div>
           <p style="font-size: 14px; color: #64748b;">Se o botão não funcionar, acesse a plataforma:</p>
-          <p style="font-size: 14px; color: #334155; word-break: break-all;">${data.platformMeetingUrl}</p>
+          <p style="font-size: 14px; color: #334155; word-break: break-all;">${esc(data.platformMeetingUrl)}</p>
         </div>
         <div style="background-color: #f8fafc; padding: 20px; text-align: center; font-size: 13px; color: #64748b; border-top: 1px solid #e2e8f0;">
           <p style="margin: 0;">BMF Lux Brokerage &mdash; Marketplace de Bens de Luxo</p>
@@ -1038,7 +1104,7 @@ A reunião do seu cliente ${data.clientName} com o especialista ${data.specialis
 Processo: ${data.processId}
 Acesse a reunião em: ${data.platformMeetingUrl}
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1070,15 +1136,15 @@ Acesse a reunião em: ${data.platformMeetingUrl}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Reunião Iniciada</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${data.clientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(data.clientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            Seu especialista <strong>${data.specialistName}</strong> iniciou a reunião.
+            Seu especialista <strong>${esc(data.specialistName)}</strong> iniciou a reunião.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${data.processId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${esc(data.processId)}</p>
           </div>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.platformMeetingUrl}"
+            <a href="${esc(data.platformMeetingUrl)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1086,11 +1152,11 @@ Acesse a reunião em: ${data.platformMeetingUrl}
             </a>
           </div>
           <p style="font-size: 14px; color: #64748b;">Se o botão não funcionar, acesse a plataforma:</p>
-          <p style="font-size: 14px; color: #334155; word-break: break-all;">${data.platformMeetingUrl}</p>
+          <p style="font-size: 14px; color: #334155; word-break: break-all;">${esc(data.platformMeetingUrl)}</p>
           ${
             data.meetingLink
               ? `<p style="font-size: 12px; color: #64748b; margin-top: 12px;">Link direto alternativo da sala:</p>
-                 <p style="font-size: 12px; color: #334155; word-break: break-all;">${data.meetingLink}</p>`
+                 <p style="font-size: 12px; color: #334155; word-break: break-all;">${esc(data.meetingLink)}</p>`
               : ''
           }
         </div>
@@ -1112,7 +1178,7 @@ Processo: ${data.processId}
 Acesse a reunião em: ${data.platformMeetingUrl}
 ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1146,16 +1212,16 @@ ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Reunião Adiantada</h2>
-          <p style="font-size: 16px; color: #334155;">Prezado(a) <strong>${data.clientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Prezado(a) <strong>${esc(data.clientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            Informamos que o especialista <strong>${data.specialistName}</strong> adiantou sua reunião.
+            Informamos que o especialista <strong>${esc(data.specialistName)}</strong> adiantou sua reunião.
             Sua reunião foi adiantada e começará em breve. Acesse a sala pelo link abaixo.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${data.processId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${esc(data.processId)}</p>
           </div>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.platformMeetingUrl}"
+            <a href="${esc(data.platformMeetingUrl)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1163,11 +1229,11 @@ ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
             </a>
           </div>
           <p style="font-size: 14px; color: #64748b;">Se o botão não funcionar, acesse a plataforma:</p>
-          <p style="font-size: 14px; color: #334155; word-break: break-all;">${data.platformMeetingUrl}</p>
+          <p style="font-size: 14px; color: #334155; word-break: break-all;">${esc(data.platformMeetingUrl)}</p>
           ${
             data.meetingLink
               ? `<p style="font-size: 12px; color: #64748b; margin-top: 12px;">Link direto alternativo da sala:</p>
-                 <p style="font-size: 12px; color: #334155; word-break: break-all;">${data.meetingLink}</p>`
+                 <p style="font-size: 12px; color: #334155; word-break: break-all;">${esc(data.meetingLink)}</p>`
               : ''
           }
         </div>
@@ -1179,17 +1245,17 @@ ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
     `;
 
     const text = `
-BMF Lux Brokerage - Reuniao Adiantada
+BMF Lux Brokerage - Reunião Adiantada
 
 Prezado(a) ${data.clientName},
 
-O especialista ${data.specialistName} adiantou sua reuniao. Sua reuniao foi adiantada e comecara em breve.
+O especialista ${data.specialistName} adiantou sua reunião. Sua reunião foi adiantada e começará em breve.
 
 Processo: ${data.processId}
-Acesse a reuniao em: ${data.platformMeetingUrl}
+Acesse a reunião em: ${data.platformMeetingUrl}
 ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1220,11 +1286,17 @@ ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
 
     const formattedDate = new Date(data.appointmentDate).toLocaleDateString(
       'pt-BR',
-      { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' },
+      {
+        timeZone: EMAIL_TIME_ZONE,
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      },
     );
     const formattedTime = new Date(data.appointmentDate).toLocaleTimeString(
       'pt-BR',
-      { hour: '2-digit', minute: '2-digit' },
+      { timeZone: EMAIL_TIME_ZONE, hour: '2-digit', minute: '2-digit' },
     );
 
     const html = `
@@ -1237,17 +1309,17 @@ ${data.meetingLink ? `Link alternativo da sala: ${data.meetingLink}` : ''}
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0; font-size: 20px;">Lembrete de Reunião</h2>
-          <p style="font-size: 16px; color: #334155;">Prezado(a) <strong>${data.recipientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Prezado(a) <strong>${esc(data.recipientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            Informamos que sua reunião com <strong>${data.counterpartName}</strong> ${timeLabel}.
+            Informamos que sua reunião com <strong>${esc(data.counterpartName)}</strong> ${timeLabel}.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
             <p style="margin: 8px 0; color: #334155;"><strong>Data:</strong> ${formattedDate}</p>
             <p style="margin: 8px 0; color: #334155;"><strong>Horário:</strong> ${formattedTime}</p>
-            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${data.processId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Processo:</strong> ${esc(data.processId)}</p>
           </div>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${this.frontendUrl}/processes/${data.processId}/meeting"
+            <a href="${this.frontendUrl}/processes/${esc(data.processId)}/meeting"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1275,7 +1347,7 @@ Processo: ${data.processId}
 
 Acesse: ${this.frontendUrl}/processes/${data.processId}/meeting
 
-BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1318,9 +1390,9 @@ BMF Lux Brokerage
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Proposta Aceita</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${data.proposerName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(data.proposerName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            Excelente notícia! <strong>${data.recipientName}</strong> aceitou sua proposta!
+            Excelente notícia! <strong>${esc(data.recipientName)}</strong> aceitou sua proposta!
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
             <p style="margin: 8px 0; color: #334155;"><strong>Valor Aceito:</strong> ${acceptedValue}</p>
@@ -1329,7 +1401,7 @@ BMF Lux Brokerage
             O próximo passo é a geração e assinatura do contrato. Em breve você receberá os documentos via DocuSign.
           </p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${this.frontendUrl}/processes/${data.processId}"
+            <a href="${this.frontendUrl}/processes/${esc(data.processId)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1357,7 +1429,7 @@ O próximo passo é a geração e assinatura do contrato. Em breve você receber
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1396,9 +1468,9 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Proposta Não Aceita</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${data.proposerName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(data.proposerName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
-            Informamos que <strong>${data.recipientName}</strong> não aceitou a proposta de 
+            Informamos que <strong>${esc(data.recipientName)}</strong> não aceitou a proposta de 
             ${rejectedValue}.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
@@ -1411,7 +1483,7 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
             Não desista! Muitas negociações bem-sucedidas passam por várias rodadas de propostas.
           </p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${this.frontendUrl}/processes/${data.processId}/negotiation"
+            <a href="${this.frontendUrl}/processes/${esc(data.processId)}/negotiation"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1439,7 +1511,7 @@ Não desista! Muitas negociações bem-sucedidas passam por várias rodadas de p
 
 Acesse ${this.frontendUrl}/processes/${data.processId}/negotiation para continuar negociando.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1543,7 +1615,7 @@ ${data.reason ? `Detalhes: ${data.reason}` : ''}
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1615,20 +1687,20 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Contrato Gerado</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${recipientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(recipientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
             O contrato de compra e venda foi gerado com sucesso!
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${data.vehicleDetails}</p>
-            ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${otherPartyName}</p>` : ''}
-            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${data.contractId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${esc(data.vehicleDetails)}</p>
+            ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${esc(otherPartyName)}</p>` : ''}
+            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${esc(data.contractId)}</p>
           </div>
           <p style="font-size: 16px; color: #334155;">
             Em breve você receberá um email do DocuSign com o link para assinatura eletrônica do contrato.
           </p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${this.frontendUrl}/processes/${data.processId}"
+            <a href="${this.frontendUrl}/processes/${esc(data.processId)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1658,7 +1730,7 @@ Em breve você receberá um email do DocuSign com o link para assinatura eletrô
 
 Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1713,19 +1785,19 @@ Acesse ${this.frontendUrl}/processes/${data.processId} para acompanhar.
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">Contrato Pronto para Assinatura</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${recipientName}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(recipientName)}</strong>,</p>
           <p style="font-size: 16px; color: #334155;">
             O contrato está pronto e aguardando sua assinatura eletrônica via DocuSign.
           </p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${otherPartyName}</p>` : ''}
-            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${data.contractId}</p>
+            ${otherPartyName ? `<p style="margin: 8px 0; color: #334155;"><strong>${isBuyer ? 'Vendedor' : 'Comprador'}:</strong> ${esc(otherPartyName)}</p>` : ''}
+            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${esc(data.contractId)}</p>
           </div>
           <p style="font-size: 16px; color: #334155;">
             Clique no botão abaixo para acessar o DocuSign e assinar o contrato:
           </p>
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${data.docusignLink}"
+            <a href="${esc(data.docusignLink)}"
                style="display: inline-block; background-color: #1e293b; color: #fff;
                       padding: 14px 32px; text-decoration: none; border-radius: 6px;
                       font-weight: 600; font-size: 16px;">
@@ -1758,7 +1830,7 @@ ${data.docusignLink}
 
 Você também receberá um email diretamente do DocuSign com o mesmo link.
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1897,12 +1969,12 @@ Você também receberá um email diretamente do DocuSign com o mesmo link.
         </div>
         <div style="padding: 40px 30px; background-color: #ffffff;">
           <h2 style="color: #1e293b; margin-top: 0;">${config.title}</h2>
-          <p style="font-size: 16px; color: #334155;">Olá <strong>${recipientName}</strong>,</p>
-          <p style="font-size: 16px; color: #334155;">${config.message}</p>
+          <p style="font-size: 16px; color: #334155;">Olá <strong>${esc(recipientName)}</strong>,</p>
+          <p style="font-size: 16px; color: #334155;">${esc(config.message)}</p>
           <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 20px; border-radius: 6px; margin: 25px 0;">
-            <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${data.vehicleDetails}</p>
-            <p style="margin: 8px 0; color: #334155;"><strong>${isSpecialist ? 'Cliente' : 'Especialista'}:</strong> ${otherPartyName}</p>
-            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${data.contractId}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Veículo:</strong> ${esc(data.vehicleDetails)}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>${isSpecialist ? 'Cliente' : 'Especialista'}:</strong> ${esc(otherPartyName)}</p>
+            <p style="margin: 8px 0; color: #334155;"><strong>Contrato ID:</strong> ${esc(data.contractId)}</p>
           </div>
           <p style="font-size: 16px; color: #334155;">${config.action}</p>
         </div>
@@ -1926,7 +1998,7 @@ Contrato ID: ${data.contractId}
 
 ${config.action}
 
-© 2026 BMF Lux Brokerage
+${EMAIL_FOOTER_TEXT}
     `.trim();
 
     await this.sendEmailSafely(
@@ -1939,56 +2011,29 @@ ${config.action}
   }
 
   async sendAdvisorInviteEmail(data: AdvisorInviteEmailDto): Promise<void> {
+    if (!this.notificationsEnabled) {
+      this.logger.debug(
+        'Notifications disabled - skipping sendAdvisorInviteEmail',
+      );
+      return;
+    }
+
     const subject = `Convite para ser Assessor — ${data.customerName} | BMF Lux Brokerage`;
 
-    const html = `
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
-<body style="margin:0;padding:0;background-color:#f8fafc;font-family:Arial,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f8fafc;padding:40px 20px;">
-    <tr><td align="center">
-      <table width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e2e8f0;max-width:600px;width:100%;">
-        <tr>
-          <td style="background-color:#1e293b;padding:32px 40px;">
-            <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:600;">BMF Lux Brokerage</h1>
-            <p style="margin:8px 0 0;color:#94a3b8;font-size:14px;">Marketplace de Bens de Luxo</p>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:40px;">
-            <h2 style="margin:0 0 16px;color:#1e293b;font-size:20px;font-weight:600;">Convite para Assessor</h2>
-            <p style="margin:0 0 16px;color:#475569;font-size:15px;line-height:1.6;">
-              <strong>${data.customerName}</strong> convidou você para ser assessor pessoal na plataforma BMF Lux Brokerage.
-            </p>
-            <p style="margin:0 0 24px;color:#475569;font-size:15px;line-height:1.6;">
-              Como assessor, você terá acesso ao acompanhamento dos processos de negociação do cliente.
-            </p>
-            <div style="background-color:#f8fafc;border-left:4px solid #1e293b;border-radius:4px;padding:16px 20px;margin-bottom:24px;">
-              <p style="margin:0;color:#475569;font-size:14px;">
-                Para aceitar, você precisa ter uma conta na plataforma. Caso não tenha, registre-se primeiro com este mesmo e-mail.
-              </p>
-            </div>
-            <a href="${data.acceptUrl}" style="display:inline-block;padding:14px 32px;background-color:#1e293b;color:#ffffff;text-decoration:none;border-radius:6px;font-size:15px;font-weight:600;">
-              Aceitar Convite
-            </a>
-            <p style="margin:24px 0 0;color:#94a3b8;font-size:12px;">
-              Este link expira em 7 dias. Se você não esperava este e-mail, ignore-o.
-            </p>
-          </td>
-        </tr>
-        <tr>
-          <td style="background-color:#f8fafc;padding:24px 40px;border-top:1px solid #e2e8f0;">
-            <p style="margin:0;color:#94a3b8;font-size:12px;text-align:center;">
-              BMF Lux Brokerage &mdash; Marketplace de Bens de Luxo
-            </p>
-          </td>
-        </tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`.trim();
+    const html = renderInviteEmailHtml({
+      title: 'Convite para Assessor',
+      paragraphs: [
+        `<strong>${escapeHtml(data.customerName)}</strong> convidou você para ser assessor pessoal na plataforma BMF Lux Brokerage.`,
+        'Como assessor, você terá acesso ao acompanhamento dos processos de negociação do cliente.',
+      ],
+      highlight:
+        'Para aceitar, você precisa ter uma conta na plataforma. Caso não tenha, registre-se primeiro com este mesmo e-mail.',
+      buttonLabel: 'Aceitar Convite',
+      url: data.acceptUrl,
+      notes: [
+        'Este link expira em 7 dias. Se você não esperava este e-mail, ignore-o.',
+      ],
+    });
 
     const text = `
 Convite para Assessor — BMF Lux Brokerage

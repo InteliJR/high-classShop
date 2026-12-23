@@ -51,6 +51,32 @@ describe('BoatsService — getAllBoats (busca e ordenação)', () => {
     expect(count).toHaveBeenCalledWith({ where: expectedWhere });
   });
 
+  // Contrato usado pelos seletores de produto do front (#271): a listagem
+  // pública devolve só ativos do especialista e aplica a busca no servidor.
+  it('listagem pública combina só ativos, especialista e busca', async () => {
+    const { service, findMany, count } = mkService();
+
+    await service.getAllBoats({
+      page: 3,
+      perPage: 20,
+      appliedFilters: { search: 'Azimut', specialist_id: 'spec-1' },
+    });
+
+    const expectedWhere = {
+      is_active: true,
+      specialist_id: 'spec-1',
+      OR: [
+        { marca: { contains: 'Azimut', mode: 'insensitive' } },
+        { modelo: { contains: 'Azimut', mode: 'insensitive' } },
+        { estado: { contains: 'Azimut', mode: 'insensitive' } },
+      ],
+    };
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skip: 40, take: 20, where: expectedWhere }),
+    );
+    expect(count).toHaveBeenCalledWith({ where: expectedWhere });
+  });
+
   it('inclui ano exato quando o termo tem 4 dígitos', async () => {
     const { service, findMany } = mkService();
 
@@ -110,6 +136,7 @@ describe('BoatsService — getAllBoats (busca e ordenação)', () => {
         ano_max: '2022',
         preco_min: '1000000',
         preco_max: '5000000',
+        currency: 'USD',
       } as any,
     });
 
@@ -117,6 +144,7 @@ describe('BoatsService — getAllBoats (busca e ordenação)', () => {
       is_active: true,
       ano: { gte: 2018, lte: 2022 },
       valor: { gte: 1000000, lte: 5000000 },
+      currency: 'USD', // faixa só na moeda pedida (#272)
     });
   });
 

@@ -62,6 +62,27 @@ describe('admin-database.format', () => {
     it('devolve o valor cru quando o tamanho é inesperado', () => {
       expect(phone('12345')).toBe('12345');
     });
+
+    it.each([
+      ['5511987654321', '(11) 98765-4321'],
+      ['+5511987654321', '(11) 98765-4321'],
+      ['+55 11 98765-4321', '(11) 98765-4321'],
+      ['551133224455', '(11) 3322-4455'],
+      ['+55 (11) 3322-4455', '(11) 3322-4455'],
+      // DDD 55 (RS) sem código do país continua local
+      ['55987654321', '(55) 98765-4321'],
+    ])('remove o código do país 55 de %j', (input, expected) => {
+      expect(phone(input)).toBe(expected);
+    });
+
+    it.each([
+      ['+1 415 555 0100', '+1 415 555 0100'],
+      ['+55 98765-4321', '+55 98765-4321'],
+      ['123456789012', '123456789012'],
+      ['  ramal 42  ', 'ramal 42'],
+    ])('mantém %j como veio', (input, expected) => {
+      expect(phone(input)).toBe(expected);
+    });
   });
 
   describe('money', () => {

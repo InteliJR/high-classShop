@@ -10,6 +10,7 @@ import {
   getMeetingByProcess,
   getProcessCompletionReason,
   getProcessWithActiveContract,
+  markConversationDone,
   rejectProcess,
 } from "../../services/processes.service";
 import { rescheduleAppointment } from "../../services/appointments.service";
@@ -57,6 +58,7 @@ function renderCard(
     isExpanded?: boolean;
     onStatusUpdated?: () => void;
     onUploadDocuments?: () => void;
+    adminJourney?: boolean;
   } = {},
 ) {
   return render(
@@ -454,6 +456,225 @@ describe("ProcessCard appointment time actions", () => {
     },
   );
 
+  it.each([
+    { actor: "specialist", isClientView: false, status: "NEGOTIATION" as const },
+    { actor: "customer", isClientView: true, status: "NEGOTIATION" as const },
+    { actor: "specialist", isClientView: false, status: "DOCUMENTATION" as const },
+  ])(
+    "lets the $actor reject in $status after the meeting time even if the appointment is still SCHEDULED",
+    async ({ isClientView, status }) => {
+      renderCard(
+        {
+          ...baseProcess,
+          status,
+          appointment_status: "SCHEDULED",
+          appointment_datetime: "2026-01-01T10:00:00.000Z",
+        },
+        { isClientView },
+      );
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Recusar processo" }),
+      );
+      expect(screen.getByText("Rejeitar Processo")).toBeTruthy();
+    },
+  );
+
+  describe("confirmed appointment whose meeting did not happen", () => {
+    const noShow: Process = {
+      ...baseProcess,
+      appointment_status: "SCHEDULED",
+      appointment_datetime: "2026-01-01T10:00:00.000Z",
+    };
+
+    it("lets the specialist reject after the scheduled time", async () => {
+      renderCard(noShow);
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Recusar processo" }),
+      );
+      expect(screen.getByText(/A reunião não aconteceu\?/)).toBeTruthy();
+      const submit = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Confirmar Rejeição",
+      });
+      expect(submit.disabled).toBe(true);
+      fireEvent.click(screen.getByLabelText("Não aconteceu"));
+      fireEvent.click(submit);
+      await waitFor(() =>
+        expect(rejectProcess).toHaveBeenCalledWith(noShow.id, undefined, false),
+      );
+    });
+
+    it("lets the specialist reject with the room still open", async () => {
+      vi.mocked(getMeetingByProcess).mockResolvedValue({
+        id: "meeting-active",
+        process_id: baseProcess.id,
+        meet_link: "https://meet.example/active",
+        started_at: "2026-01-01T10:00:00.000Z",
+        ended_at: null,
+        is_active: true,
+      });
+      renderCard(noShow);
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Recusar processo" }),
+      );
+      fireEvent.click(screen.getByLabelText(/^Aconteceu/));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirmar Rejeição" }),
+      );
+      await waitFor(() =>
+        expect(rejectProcess).toHaveBeenCalledWith(noShow.id, undefined, true),
+      );
+    });
+
+    it("requires a reason, and lets it be typed, in the admin journey", async () => {
+      renderCard(noShow, { adminJourney: true });
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Recusar processo" }),
+      );
+      const reason = screen.getByLabelText<HTMLTextAreaElement>(
+        /Motivo da Rejeição/i,
+      );
+      const submit = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Confirmar Rejeição",
+      });
+      expect(reason.disabled).toBe(false);
+      expect(submit.disabled).toBe(true);
+
+      fireEvent.change(reason, { target: { value: "Cliente não compareceu" } });
+      expect(submit.disabled).toBe(true);
+      fireEvent.click(screen.getByLabelText("Não aconteceu"));
+      fireEvent.click(submit);
+      await waitFor(() =>
+        expect(rejectProcess).toHaveBeenCalledWith(
+          noShow.id,
+          "Cliente não compareceu",
+          false,
+        ),
+      );
+    });
+
+    it.each([
+      ["to the client", {}, { isClientView: true }, null],
+      [
+        "before the scheduled time",
+        { appointment_datetime: "2099-09-20T17:30:00.000Z" },
+        {},
+        null,
+      ],
+      [
+        "to the client while the meeting is open",
+        {},
+        { isClientView: true },
+        {
+          id: "meeting-active",
+          process_id: baseProcess.id,
+          meet_link: "https://meet.example/active",
+          started_at: "2026-01-01T10:00:00.000Z",
+          ended_at: null,
+          is_active: true,
+        },
+      ],
+    ])("does not offer it %s", async (_label, overrides, props, meeting) => {
+      vi.mocked(getMeetingByProcess).mockResolvedValue(meeting);
+      renderCard({ ...noShow, ...overrides }, props);
+
+      await waitFor(() => expect(getMeetingByProcess).toHaveBeenCalledOnce());
+      await act(async () => {});
+      expect(
+        screen.queryByRole("button", { name: "Recusar processo" }),
+      ).toBeNull();
+      expect(screen.queryByText(/A reunião não aconteceu\?/)).toBeNull();
+    });
+
+    it("stops announcing the meeting once its appointment is cancelled", async () => {
+      renderCard({
+        ...noShow,
+        status: "REJECTED",
+        appointment_status: "CANCELLED",
+      });
+
+      await act(async () => {});
+      expect(screen.queryByText(/Reunião agendada para/)).toBeNull();
+    });
+  });
+
+  it("offers rejection for an early meeting already ended with the appointment still SCHEDULED", async () => {
+    vi.mocked(getMeetingByProcess).mockResolvedValue({
+      id: "meeting-ended",
+      process_id: baseProcess.id,
+      meet_link: "https://meet.example/ended",
+      started_at: "2026-09-16T20:00:00.000Z",
+      ended_at: "2026-09-16T21:00:00.000Z",
+      is_active: false,
+    });
+    renderCard({
+      ...baseProcess,
+      status: "NEGOTIATION",
+      appointment_status: "SCHEDULED",
+      appointment_datetime: "2099-09-20T17:30:00.000Z",
+    });
+
+    expect(
+      await screen.findByRole("button", { name: "Recusar processo" }),
+    ).toBeTruthy();
+  });
+
+  it("does not offer rejection in NEGOTIATION while the meeting is still to come", async () => {
+    renderCard({
+      ...baseProcess,
+      status: "NEGOTIATION",
+      appointment_status: "SCHEDULED",
+      appointment_datetime: "2099-09-20T17:30:00.000Z",
+    });
+
+    await waitFor(() => expect(getMeetingByProcess).toHaveBeenCalledOnce());
+    await act(async () => {});
+    expect(
+      screen.queryByRole("button", { name: "Recusar processo" }),
+    ).toBeNull();
+  });
+
+  it("lets only the specialist close a meeting left open after the process advanced", async () => {
+    vi.mocked(getMeetingByProcess).mockResolvedValue({
+      id: "meeting-active",
+      process_id: baseProcess.id,
+      meet_link: "https://meet.example/active",
+      started_at: "2026-09-16T20:00:00.000Z",
+      ended_at: null,
+      is_active: true,
+    });
+    vi.mocked(markConversationDone).mockResolvedValue({
+      processTransition: { requires_product_selection: false },
+    } as never);
+    const onStatusUpdated = vi.fn();
+    const process = {
+      ...baseProcess,
+      status: "NEGOTIATION" as const,
+      appointment_status: "SCHEDULED" as const,
+      appointment_datetime: "2026-01-01T10:00:00.000Z",
+    };
+
+    const { unmount } = renderCard(process, { onStatusUpdated });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Já conversei com o cliente" }),
+    );
+    await waitFor(() => expect(onStatusUpdated).toHaveBeenCalledOnce());
+    expect(markConversationDone).toHaveBeenCalledWith(process.id);
+    expect(
+      screen.queryByRole("button", { name: "Recusar processo" }),
+    ).toBeNull();
+    unmount();
+
+    renderCard(process, { isClientView: true });
+    await act(async () => {});
+    expect(
+      screen.queryByRole("button", { name: "Já conversei com o cliente" }),
+    ).toBeNull();
+  });
+
   it("does not offer process rejection while a meeting is active", async () => {
     vi.mocked(getMeetingByProcess).mockResolvedValue({
       id: "meeting-active",
@@ -627,6 +848,7 @@ describe("ProcessCard appointment time actions", () => {
     expect(rejectProcess).toHaveBeenCalledWith(
       baseProcess.id,
       "Cliente desistiu",
+      undefined,
     );
     expect((screen.getByLabelText(/Motivo da Rejeição/i) as HTMLTextAreaElement).disabled).toBe(true);
     expect(onStatusUpdated).not.toHaveBeenCalled();
@@ -699,14 +921,24 @@ describe("ProcessCard appointment time actions", () => {
     expect(screen.queryByText(error.message)).toBeNull();
   });
 
-  it.each(["(11) 98765-4321", "+55 11 98765-4321"])("renders safe WhatsApp and preserves the original phone %s", (phone) => {
+  it.each(["(11) 98765-4321", "11987654321", "+55 11 98765-4321", "5511987654321"])("renders safe WhatsApp and the client phone %s in the local format", async (phone) => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     renderCard({ ...baseProcess, client: { ...baseProcess.client!, email: "cliente@example.com", phone } });
     const link = screen.getByRole("link", { name: /WhatsApp/i });
     expect(link.getAttribute("href")).toBe("https://wa.me/5511987654321");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(screen.getByText(phone)).toBeTruthy();
-    expect(screen.getByRole("button", { name: `Copiar telefone do cliente: ${phone}` })).toBeTruthy();
+    expect(screen.getByText("(11) 98765-4321")).toBeTruthy();
+    expect(screen.queryByText(/\(55\)|\+55/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Copiar telefone do cliente: (11) 98765-4321" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("(11) 98765-4321"));
+  });
+
+  it("shows a non-Brazilian phone as stored, without a WhatsApp link to a wrong number", () => {
+    renderCard({ ...baseProcess, client: { ...baseProcess.client!, phone: " +1 415 555 0100 " } });
+    expect(screen.getByText("+1 415 555 0100")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /WhatsApp/i })).toBeNull();
   });
 
   it.each(["123", "ligar para ramal 42", null])("never generates WhatsApp for invalid/absent phone %s", (phone) => {

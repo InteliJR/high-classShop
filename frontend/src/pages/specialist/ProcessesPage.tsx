@@ -69,6 +69,7 @@ export default function ProcessesPage() {
     null,
   );
   const [isLoading, setIsLoading] = useState(false);
+  const [isCardDialogOpen, setIsCardDialogOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false); // Track if user is in edit mode
 
@@ -176,7 +177,10 @@ export default function ProcessesPage() {
 
     // Check if polling should be active
     const shouldPoll =
-      hasRelevantProcesses() && !isEditing && !expandedProcessId;
+      hasRelevantProcesses() &&
+      !isEditing &&
+      !expandedProcessId &&
+      !isCardDialogOpen;
 
     if (!shouldPoll) return;
 
@@ -185,7 +189,14 @@ export default function ProcessesPage() {
     }, 30000); // Poll every 30 seconds
 
     return () => clearInterval(pollingInterval);
-  }, [effectiveSpecialistId, currentPage, isEditing, expandedProcessId, processes]);
+  }, [
+    effectiveSpecialistId,
+    currentPage,
+    isEditing,
+    expandedProcessId,
+    isCardDialogOpen,
+    processes,
+  ]);
 
   // Handle pagination
   const handleNextPage = () => {
@@ -457,6 +468,7 @@ export default function ProcessesPage() {
                 onSelectProduct={() => handleSelectProduct(process)}
                 specialistSpeciality={effectiveSpeciality}
                 adminJourney={Boolean(adminJourney)}
+                onDialogOpenChange={setIsCardDialogOpen}
               />
             ))}
           </div>

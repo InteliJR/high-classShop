@@ -6,8 +6,28 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
+import {
+  SESClient,
+  SendEmailCommand,
+  SendEmailCommandInput,
+  SendEmailCommandOutput,
+} from '@aws-sdk/client-ses';
 import { validateEmail } from '../shared/email-validator';
+import {
+  EMAIL_FOOTER_TEXT,
+  escapeHtml,
+  renderInviteEmailHtml,
+} from './invite-email.layout';
+import { getFrontendUrl } from '../shared/utils/frontend-url';
+import { resolveEmailFrom, resolveSesRegion } from './email-sender.config';
+import {
+  isRetryableSesError,
+  sanitizeSubject,
+  SesTimeoutError,
+  withAbortTimeout,
+} from './ses-errors';
+
+type SendResult = { success: boolean; messageId?: string; error?: string };
 
 interface ReferralPayload {
   consultantId: string;
@@ -21,26 +41,87 @@ export class SesService {
   private readonly fromEmail: string;
   private readonly frontendUrl: string;
 
+  private static readonly MAX_ATTEMPTS = 3;
+  private static readonly RETRY_DELAYS_MS = [1000, 2000];
+  private static readonly SEND_TIMEOUT_MS = 5000;
+
   constructor(
     private readonly configService: ConfigService,
     private readonly jwtService: JwtService,
   ) {
     this.sesClient = new SESClient({
-      region: this.configService.getOrThrow('AWS_REGION'),
+      region: resolveSesRegion(this.configService),
+      // SES_ACCESS_KEY_ID/SES_SECRET_ACCESS_KEY permitem credenciais próprias
+      // do SES quando AWS_* aponta para um storage S3-compatível (ex.: R2),
+      // cujas chaves não valem no SES. Sem elas, mantém AWS_*.
       credentials: {
-        accessKeyId: this.configService.getOrThrow('AWS_ACCESS_KEY_ID'),
-        secretAccessKey: this.configService.getOrThrow('AWS_SECRET_ACCESS_KEY'),
+        accessKeyId:
+          this.configService.get<string>('SES_ACCESS_KEY_ID') ||
+          this.configService.getOrThrow<string>('AWS_ACCESS_KEY_ID'),
+        secretAccessKey:
+          this.configService.get<string>('SES_SECRET_ACCESS_KEY') ||
+          this.configService.getOrThrow<string>('AWS_SECRET_ACCESS_KEY'),
       },
     });
 
-    this.fromEmail = this.configService.get(
-      'EMAIL_FROM',
-      'noreply@bmfluxbrokerage.com',
+    this.fromEmail = resolveEmailFrom(this.configService);
+    this.frontendUrl = getFrontendUrl();
+  }
+
+  /** Client SES compartilhado (usado pelo NotificationService). */
+  getClient(): SESClient {
+    return this.sesClient;
+  }
+
+  /**
+   * Envia com timeout (abortável) e retry com backoff apenas para erros
+   * transitórios (throttling, 5xx, rede). Erros permanentes falham na hora.
+   * Importante para os jobs de convite em lote, que rodam perto do limite
+   * de envios/segundo da conta.
+   */
+  private async sendWithRetry(
+    input: SendEmailCommandInput,
+  ): Promise<SendEmailCommandOutput> {
+    if (input.Message?.Subject?.Data) {
+      input.Message.Subject.Data = sanitizeSubject(input.Message.Subject.Data);
+    }
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= SesService.MAX_ATTEMPTS; attempt++) {
+      try {
+        return await withAbortTimeout(
+          (abortSignal) =>
+            this.sesClient.send(new SendEmailCommand(input), { abortSignal }),
+          SesService.SEND_TIMEOUT_MS,
+        );
+      } catch (error) {
+        lastError = error;
+        // Timeout não é repetido: o SES pode já ter aceitado o envio, e o
+        // convite chegaria duplicado.
+        if (
+          !isRetryableSesError(error) ||
+          error instanceof SesTimeoutError ||
+          attempt === SesService.MAX_ATTEMPTS
+        ) {
+          break;
+        }
+        await this.delay(SesService.RETRY_DELAYS_MS[attempt - 1]);
+      }
+    }
+    throw lastError;
+  }
+
+  private delay(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** Valida o destinatário antes de gastar envio no SES (evita bounce). */
+  private invalidRecipient(recipientEmail: string): SendResult | null {
+    const result = validateEmail(recipientEmail);
+    if (result.isValid) return null;
+    this.logger.warn(
+      `Email validation failed for ${recipientEmail}: ${result.error}`,
     );
-    this.frontendUrl = this.configService.get(
-      'FRONTEND_URL',
-      'http://localhost:5173',
-    );
+    return { success: false, error: result.error ?? 'E-mail inválido' };
   }
 
   /**
@@ -125,8 +206,7 @@ export class SesService {
         },
       };
 
-      const command = new SendEmailCommand(emailParams);
-      const response = await this.sesClient.send(command);
+      const response = await this.sendWithRetry(emailParams);
 
       this.logger.log(
         `Registration email sent to ${recipientEmail} from consultant ${consultantId}`,
@@ -162,94 +242,19 @@ export class SesService {
     consultantName: string,
     registrationUrl: string,
   ): string {
-    return `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <style>
-          body {
-            font-family: Arial, sans-serif;
-            line-height: 1.6;
-            color: #333;
-            max-width: 600px;
-            margin: 0 auto;
-            padding: 20px;
-          }
-          .header {
-            background-color: #1a1a1a;
-            color: #fff;
-            padding: 20px;
-            text-align: center;
-          }
-          .content {
-            background-color: #f9f9f9;
-            padding: 30px;
-            border-radius: 5px;
-            margin-top: 20px;
-          }
-          .button {
-            display: inline-block;
-            background-color: #007bff;
-            color: #fff !important;
-            padding: 12px 30px;
-            text-decoration: none;
-            border-radius: 5px;
-            margin: 20px 0;
-            font-weight: bold;
-          }
-          .footer {
-            text-align: center;
-            margin-top: 30px;
-            font-size: 12px;
-            color: #666;
-          }
-          .security-note {
-            background-color: #fff3cd;
-            border-left: 4px solid #ffc107;
-            padding: 10px;
-            margin: 15px 0;
-            font-size: 12px;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="header">
-          <h1>BMF Lux Brokerage</h1>
-        </div>
-        <div class="content">
-          <h2>Você foi convidado!</h2>
-          <p>Olá,</p>
-          <p>
-            <strong>${consultantName}</strong> enviou um convite para você se cadastrar na 
-            <strong>BMF Lux Brokerage</strong>, a plataforma premium para aquisição de 
-            veículos, embarcações e aeronaves de luxo.
-          </p>
-          <p>
-            Clique no botão abaixo para criar sua conta e começar a explorar nosso 
-            catálogo exclusivo:
-          </p>
-          <center>
-            <a href="${registrationUrl}" class="button">Criar Minha Conta</a>
-          </center>
-          <div class="security-note">
-            <strong>🔒 Link Seguro:</strong> Este convite é válido por 7 dias e foi gerado 
-            especificamente para você. Ao se cadastrar, você será automaticamente vinculado 
-            ao assessor ${consultantName}.
-          </div>
-          <p style="font-size: 12px; color: #666; margin-top: 20px;">
-            Ou copie e cole este link no seu navegador:<br>
-            <a href="${registrationUrl}" style="word-break: break-all;">${registrationUrl}</a>
-          </p>
-        </div>
-        <div class="footer">
-          <p>© 2025 BMF Lux Brokerage. Todos os direitos reservados.</p>
-          <p>Se você não solicitou este convite, por favor ignore este e-mail.</p>
-        </div>
-      </body>
-      </html>
-    `;
+    const name = escapeHtml(consultantName);
+    return renderInviteEmailHtml({
+      title: 'Você foi convidado!',
+      paragraphs: [
+        'Olá,',
+        `<strong>${name}</strong> enviou um convite para você se cadastrar na <strong>BMF Lux Brokerage</strong>, a plataforma premium para aquisição de veículos, embarcações e aeronaves de luxo.`,
+        'Clique no botão abaixo para criar sua conta e começar a explorar nosso catálogo exclusivo.',
+      ],
+      highlight: `<strong>Link seguro:</strong> este convite é válido por 7 dias e foi gerado especificamente para você. Ao se cadastrar, você será vinculado automaticamente ao assessor ${name}.`,
+      buttonLabel: 'Criar Minha Conta',
+      url: registrationUrl,
+      notes: ['Se você não solicitou este convite, ignore este e-mail.'],
+    });
   }
 
   /**
@@ -270,13 +275,13 @@ a plataforma premium para aquisição de veículos, embarcações e aeronaves de
 Acesse o link abaixo para criar sua conta:
 ${registrationUrl}
 
-🔒 LINK SEGURO: Este convite é válido por 7 dias e foi gerado especificamente
-para você. Ao se cadastrar, você será automaticamente vinculado ao assessor
+Link seguro: este convite é válido por 7 dias e foi gerado especificamente
+para você. Ao se cadastrar, você será vinculado automaticamente ao assessor
 ${consultantName}.
 
----
-© 2025 BMF Lux Brokerage. Todos os direitos reservados.
-Se você não solicitou este convite, por favor ignore este e-mail.
+Se você não solicitou este convite, ignore este e-mail.
+
+${EMAIL_FOOTER_TEXT}
     `.trim();
   }
 
@@ -288,6 +293,9 @@ Se você não solicitou este convite, por favor ignore este e-mail.
     inviteLink: string,
     companyName: string,
   ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    const invalid = this.invalidRecipient(recipientEmail);
+    if (invalid) return invalid;
+
     try {
       const emailParams = {
         Source: this.fromEmail,
@@ -299,37 +307,28 @@ Se você não solicitou este convite, por favor ignore este e-mail.
           },
           Body: {
             Html: {
-              Data: `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
-body{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;margin:0 auto;padding:20px}
-.header{background-color:#1a1a1a;color:#fff;padding:20px;text-align:center}
-.content{background-color:#f9f9f9;padding:30px;border-radius:5px;margin-top:20px}
-.button{display:inline-block;background-color:#007bff;color:#fff!important;padding:12px 30px;text-decoration:none;border-radius:5px;margin:20px 0;font-weight:bold}
-.footer{text-align:center;margin-top:30px;font-size:12px;color:#666}
-</style></head><body>
-<div class="header"><h1>BMF Lux Brokerage</h1></div>
-<div class="content">
-<h2>Você foi convidado como Consultor</h2>
-<p>Olá,</p>
-<p>Você recebeu um convite para se cadastrar como <strong>Consultor</strong> na plataforma <strong>BMF Lux Brokerage</strong>, vinculado ao escritório <strong>${companyName}</strong>.</p>
-<p>Clique no botão abaixo para criar sua conta:</p>
-<center><a href="${inviteLink}" class="button">Criar Minha Conta</a></center>
-<p style="font-size:12px;color:#666;margin-top:20px">Ou copie este link:<br><a href="${inviteLink}" style="word-break:break-all">${inviteLink}</a></p>
-<p style="font-size:12px;color:#999">Este convite é válido por 7 dias.</p>
-</div>
-<div class="footer"><p>© 2025 BMF Lux Brokerage. Todos os direitos reservados.</p></div>
-</body></html>`,
+              Data: renderInviteEmailHtml({
+                title: 'Você foi convidado como Consultor',
+                paragraphs: [
+                  'Olá,',
+                  `Você recebeu um convite para se cadastrar como <strong>Consultor</strong> na plataforma <strong>BMF Lux Brokerage</strong>, vinculado ao escritório <strong>${escapeHtml(companyName)}</strong>.`,
+                  'Clique no botão abaixo para criar sua conta.',
+                ],
+                buttonLabel: 'Criar Minha Conta',
+                url: inviteLink,
+                notes: ['Este convite é válido por 7 dias.'],
+              }),
               Charset: 'UTF-8',
             },
             Text: {
-              Data: `BMF Lux Brokerage — Convite de Consultor\n\nVocê foi convidado como Consultor no escritório ${companyName}.\n\nAcesse: ${inviteLink}\n\nLink válido por 7 dias.`,
+              Data: `BMF Lux Brokerage — Convite de Consultor\n\nVocê foi convidado como Consultor no escritório ${companyName}.\n\nAcesse: ${inviteLink}\n\nLink válido por 7 dias.\n\n${EMAIL_FOOTER_TEXT}`,
               Charset: 'UTF-8',
             },
           },
         },
       };
 
-      const command = new SendEmailCommand(emailParams);
-      const response = await this.sesClient.send(command);
+      const response = await this.sendWithRetry(emailParams);
       this.logger.log(`Consultant invite email sent to ${recipientEmail}`);
       return { success: true, messageId: response.MessageId };
     } catch (error) {
@@ -352,28 +351,25 @@ body{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;mar
     inviteLink: string,
     companyName: string,
   ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    const invalid = this.invalidRecipient(recipientEmail);
+    if (invalid) return invalid;
+
     try {
-      const htmlBody = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
-body{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;margin:0 auto;padding:20px}
-.header{background-color:#1a1a1a;color:#fff;padding:20px;text-align:center}
-.content{background-color:#f9f9f9;padding:30px;border-radius:5px;margin-top:20px}
-.button{display:inline-block;background-color:#1a1a1a;color:#fff!important;padding:12px 30px;text-decoration:none;border-radius:5px;margin:20px 0;font-weight:bold}
-.footer{text-align:center;margin-top:30px;font-size:12px;color:#666}
-</style></head><body>
-<div class="header"><h1>BMF Lux Brokerage</h1></div>
-<div class="content">
-<h2>Você foi convidado(a) como Gerente de Escritório</h2>
-<p>Olá,</p>
-<p>Você recebeu um convite para gerenciar o escritório <strong>${companyName}</strong> na plataforma <strong>BMF Lux Brokerage</strong>. Como gerente você poderá convidar e administrar consultores, visualizar clientes e configurar a marca do escritório.</p>
-<p>Clique no botão abaixo para completar seu cadastro:</p>
-<center><a href="${inviteLink}" class="button">Criar minha conta de Gerente</a></center>
-<p style="font-size:12px;color:#666;margin-top:20px">Ou copie este link:<br><a href="${inviteLink}" style="word-break:break-all">${inviteLink}</a></p>
-<p style="font-size:12px;color:#999">Este convite é válido por 7 dias e foi gerado especificamente para você.</p>
-<p style="font-size:12px;color:#999">Se você não esperava esse convite, ignore esta mensagem.</p>
-</div>
-<div class="footer"><p>© 2026 BMF Lux Brokerage. Todos os direitos reservados.</p></div>
-</body></html>`;
-      const textBody = `BMF Lux Brokerage — Convite de Gerente de Escritório\n\nVocê foi convidado(a) para gerenciar o escritório ${companyName}.\n\nAcesse: ${inviteLink}\n\nO link expira em 7 dias.`;
+      const htmlBody = renderInviteEmailHtml({
+        title: 'Você foi convidado(a) como Gerente de Escritório',
+        paragraphs: [
+          'Olá,',
+          `Você recebeu um convite para gerenciar o escritório <strong>${escapeHtml(companyName)}</strong> na plataforma <strong>BMF Lux Brokerage</strong>. Como gerente, você poderá convidar e administrar consultores, visualizar clientes e configurar a marca do escritório.`,
+          'Clique no botão abaixo para completar seu cadastro.',
+        ],
+        buttonLabel: 'Criar minha conta de Gerente',
+        url: inviteLink,
+        notes: [
+          'Este convite é válido por 7 dias e foi gerado especificamente para você.',
+          'Se você não esperava este convite, ignore esta mensagem.',
+        ],
+      });
+      const textBody = `BMF Lux Brokerage — Convite de Gerente de Escritório\n\nVocê foi convidado(a) para gerenciar o escritório ${companyName}.\n\nAcesse: ${inviteLink}\n\nO link expira em 7 dias.\n\n${EMAIL_FOOTER_TEXT}`;
 
       const emailParams = {
         Source: this.fromEmail,
@@ -390,8 +386,7 @@ body{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;mar
         },
       };
 
-      const command = new SendEmailCommand(emailParams);
-      const response = await this.sesClient.send(command);
+      const response = await this.sendWithRetry(emailParams);
       this.logger.log(`Office invite email sent to ${recipientEmail}`);
       return { success: true, messageId: response.MessageId };
     } catch (error) {
@@ -414,6 +409,9 @@ body{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;mar
     inviteLink: string,
     speciality: 'CAR' | 'BOAT' | 'AIRCRAFT',
   ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    const invalid = this.invalidRecipient(recipientEmail);
+    if (invalid) return invalid;
+
     try {
       const specialityLabels: Record<string, string> = {
         CAR: 'Carros',
@@ -422,27 +420,21 @@ body{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;mar
       };
       const specialityLabel = specialityLabels[speciality] ?? speciality;
 
-      const htmlBody = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
-body{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;margin:0 auto;padding:20px}
-.header{background-color:#1a1a1a;color:#fff;padding:20px;text-align:center}
-.content{background-color:#f9f9f9;padding:30px;border-radius:5px;margin-top:20px}
-.button{display:inline-block;background-color:#1a1a1a;color:#fff!important;padding:12px 30px;text-decoration:none;border-radius:5px;margin:20px 0;font-weight:bold}
-.footer{text-align:center;margin-top:30px;font-size:12px;color:#666}
-</style></head><body>
-<div class="header"><h1>BMF Lux Brokerage</h1></div>
-<div class="content">
-<h2>Você foi convidado(a) para ser Especialista!</h2>
-<p>Olá,</p>
-<p>Você recebeu um convite para se tornar um <strong>Especialista em ${specialityLabel}</strong> na plataforma <strong>BMF Lux Brokerage</strong>.</p>
-<p>Clique no botão abaixo para completar seu cadastro:</p>
-<center><a href="${inviteLink}" class="button">Criar minha conta de Especialista</a></center>
-<p style="font-size:12px;color:#666;margin-top:20px">Ou copie este link:<br><a href="${inviteLink}" style="word-break:break-all">${inviteLink}</a></p>
-<p style="font-size:12px;color:#999">Este convite é válido por 7 dias.</p>
-<p style="font-size:12px;color:#999">Se você não esperava esse convite, ignore esta mensagem.</p>
-</div>
-<div class="footer"><p>© 2025 BMF Lux Brokerage. Todos os direitos reservados.</p></div>
-</body></html>`;
-      const textBody = `BMF Lux Brokerage — Convite de Especialista\n\nVocê recebeu um convite para se tornar Especialista em ${specialityLabel} na BMF Lux Brokerage.\n\nAcesse: ${inviteLink}\n\nO link expira em 7 dias.`;
+      const htmlBody = renderInviteEmailHtml({
+        title: 'Você foi convidado(a) para ser Especialista!',
+        paragraphs: [
+          'Olá,',
+          `Você recebeu um convite para se tornar <strong>Especialista em ${specialityLabel}</strong> na plataforma <strong>BMF Lux Brokerage</strong>.`,
+          'Clique no botão abaixo para completar seu cadastro.',
+        ],
+        buttonLabel: 'Criar minha conta de Especialista',
+        url: inviteLink,
+        notes: [
+          'Este convite é válido por 7 dias.',
+          'Se você não esperava este convite, ignore esta mensagem.',
+        ],
+      });
+      const textBody = `BMF Lux Brokerage — Convite de Especialista\n\nVocê recebeu um convite para se tornar Especialista em ${specialityLabel} na BMF Lux Brokerage.\n\nAcesse: ${inviteLink}\n\nO link expira em 7 dias.\n\n${EMAIL_FOOTER_TEXT}`;
 
       const emailParams = {
         Source: this.fromEmail,
@@ -459,8 +451,7 @@ body{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;mar
         },
       };
 
-      const command = new SendEmailCommand(emailParams);
-      const response = await this.sesClient.send(command);
+      const response = await this.sendWithRetry(emailParams);
       this.logger.log(`Specialist invite email sent to ${recipientEmail}`);
       return { success: true, messageId: response.MessageId };
     } catch (error) {

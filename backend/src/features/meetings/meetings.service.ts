@@ -16,7 +16,10 @@ import { ProcessStatus, StatusAgendamento } from '@prisma/client';
 import { GoogleMeetOAuthService } from './google-meet-oauth.service';
 import { buildNegotiationSnapshotUpdate } from 'src/features/processes/negotiation-snapshot';
 import { lockNegotiationProductMoney } from 'src/features/products/product-monetary-lock';
-import { acquireSpecialistScheduleLock } from 'src/features/appointments/appointment-schedule-lock';
+import {
+  acquireSpecialistScheduleLock,
+  completeHeldAppointment,
+} from 'src/features/appointments/appointment-schedule-lock';
 import {
   buildReadyMeetingClaim,
   isMeetingInitializationClaim,
@@ -26,6 +29,7 @@ import {
 } from './meeting-initialization-claim';
 import { ActorContext } from 'src/shared/actor-context/actor-context.service';
 import { DelegatedActionAuditService } from 'src/shared/actor-context/delegated-action-audit.service';
+import { getFrontendUrl } from 'src/shared/utils/frontend-url';
 
 const MEETING_PROVIDER_TIMEOUT_MS = 10_000;
 
@@ -68,10 +72,7 @@ export class MeetingsService {
       'JITSI_BASE_URL',
       'https://meet.jit.si',
     );
-    this.frontendUrl = this.configService.get<string>(
-      'FRONTEND_URL',
-      'http://localhost:5173',
-    );
+    this.frontendUrl = getFrontendUrl();
   }
 
   private buildDemoMeetingLink(processId: string): string {
@@ -293,6 +294,8 @@ export class MeetingsService {
       select: {
         id: true,
         status: true,
+        specialist_id: true,
+        appointment_id: true,
         removed_at: true,
         notes: true,
         product_type: true,
@@ -331,26 +334,54 @@ export class MeetingsService {
     const previousStatus = process.status as ProcessStatus;
 
     if (!hasProduct) {
-      await this.prismaService.process.updateMany({
-        where: { id: processId, removed_at: null },
-        data: {
-          notes: process.notes
-            ? `${process.notes}\n\nConversa concluída com cliente (${new Date().toISOString()}). Aguardando seleção de produto.`
-            : `Conversa concluída com cliente (${new Date().toISOString()}). Aguardando seleção de produto.`,
-        },
+      const current = await this.prismaService.$transaction(async (tx) => {
+        await acquireSpecialistScheduleLock(tx, process.specialist_id);
+        // Escolher o produto e recusar usam o mesmo lock: enquanto ele era
+        // aguardado, a etapa, o produto e as notas podem ter mudado.
+        const locked = await tx.process.findUnique({
+          where: { id: processId },
+          select: {
+            status: true,
+            notes: true,
+            product_type: true,
+            removed_at: true,
+          },
+        });
+        if (!locked || locked.removed_at) {
+          throw new NotFoundException('Processo não encontrado');
+        }
+        await completeHeldAppointment(tx, process.appointment_id);
+
+        const requiresProductSelection =
+          !locked.product_type &&
+          locked.status !== ProcessStatus.REJECTED &&
+          locked.status !== ProcessStatus.COMPLETED;
+        if (requiresProductSelection) {
+          const note = `Conversa concluída com cliente (${new Date().toISOString()}). Aguardando seleção de produto.`;
+          await tx.process.updateMany({
+            where: { id: processId, removed_at: null },
+            data: { notes: locked.notes ? `${locked.notes}\n\n${note}` : note },
+          });
+        }
+        return {
+          status: locked.status as ProcessStatus,
+          requiresProductSelection,
+        };
       });
 
       return {
         advanced: false,
         previous_status: previousStatus,
-        status: previousStatus,
-        requires_product_selection: true,
-        message:
-          'Conversa marcada como concluída. Selecione um produto para seguir com a negociação.',
+        status: current.status,
+        requires_product_selection: current.requiresProductSelection,
+        message: current.requiresProductSelection
+          ? 'Conversa marcada como concluída. Selecione um produto para seguir com a negociação.'
+          : 'Conversa concluída. O processo já está em etapa posterior.',
       };
     }
 
     if (process.status !== ProcessStatus.SCHEDULING) {
+      await completeHeldAppointment(this.prismaService, process.appointment_id);
       return {
         advanced: false,
         previous_status: previousStatus,
@@ -361,6 +392,9 @@ export class MeetingsService {
     }
 
     const transition = await this.prismaService.$transaction(async (tx) => {
+      // Ordem global dos locks: agenda → produto.
+      await acquireSpecialistScheduleLock(tx, process.specialist_id);
+      await completeHeldAppointment(tx, process.appointment_id);
       await lockNegotiationProductMoney(tx, process);
       const processForTransition = await tx.process.findUniqueOrThrow({
         where: { id: process.id },

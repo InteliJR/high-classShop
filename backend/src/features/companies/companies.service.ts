@@ -14,6 +14,7 @@ import { SesService } from 'src/aws/ses.service';
 import { S3Service } from 'src/aws/s3.service';
 import { LogoSanitizerService } from 'src/shared/services/logo-sanitizer.service';
 import { generateUniqueSlug } from './slug.util';
+import { getFrontendUrl } from 'src/shared/utils/frontend-url';
 
 @Injectable()
 export class CompaniesService {
@@ -186,6 +187,9 @@ export class CompaniesService {
       name: company.name,
       slug: company.slug,
       logoUrl,
+      // Logo legado (base64/URL, anterior ao S3): sem ele a /i/:slug ficava
+      // sem logo, porque logoUrl só existe para chaves do S3.
+      logo: this.isS3Key(company.logo) ? null : company.logo,
       backgroundImageUrl,
       color_identity: company.color_identity,
     };
@@ -288,7 +292,7 @@ export class CompaniesService {
       { expiresIn: '7d' },
     );
 
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    const frontendUrl = getFrontendUrl();
     const inviteLink = `${frontendUrl}/register-consultant?invite=${token}`;
 
     setImmediate(() => {
@@ -328,7 +332,7 @@ export class CompaniesService {
       { expiresIn: '7d' },
     );
 
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    const frontendUrl = getFrontendUrl();
     const inviteLink = `${frontendUrl}/register-office?invite=${token}`;
 
     setImmediate(() => {

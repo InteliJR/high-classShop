@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   whitelabelCompany: {
     id: "company-1",
     name: "AXBR Investimentos",
+    slug: "axbr",
     logoUrl: "https://cdn.example.com/axbr.png",
   } as CompanyBranding | null,
 }));
@@ -77,19 +78,17 @@ describe("Sidebar mobile interactions", () => {
 
     const dialog = screen.getByRole("dialog", { name: "Menu principal" });
     const brandLink = within(dialog).getByRole("link", {
-      name: "Ir para o catálogo de carros",
+      name: "Ir para o início — AXBR Investimentos",
     });
 
-    expect(brandLink.getAttribute("href")).toBe("/catalog/cars");
+    expect(brandLink.getAttribute("href")).toBe("/i/axbr");
     expect(within(dialog).getByAltText("AXBR Investimentos")).not.toBeNull();
 
     await user.click(brandLink);
 
     await waitFor(() => {
       expect(dialog.getAttribute("aria-hidden")).toBe("true");
-      expect(screen.getByLabelText("Rota atual").textContent).toBe(
-        "/catalog/cars",
-      );
+      expect(screen.getByLabelText("Rota atual").textContent).toBe("/i/axbr");
     });
   });
 

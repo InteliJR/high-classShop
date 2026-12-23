@@ -1402,7 +1402,7 @@ describe('AppointmentsService.updateStatus — snapshot da negociação', () => 
         id: 'appointment-1',
         client_id: 'client-1',
         specialist_id: 'specialist-1',
-        status: StatusAgendamento.SCHEDULED,
+        status: StatusAgendamento.PENDING,
         appointment_datetime: new Date('2099-01-01T10:00:00.000Z'),
         process: { id: 'process-1', status: processStatus },
       };
@@ -1426,101 +1426,127 @@ describe('AppointmentsService.updateStatus — snapshot da negociação', () => 
     },
   );
 
-  it.each([StatusAgendamento.PENDING, StatusAgendamento.SCHEDULED])(
-    'cancela %s e remove o Process SCHEDULING na mesma transação',
+  it.each([StatusAgendamento.SCHEDULED, StatusAgendamento.COMPLETED])(
+    'não cancela agendamento %s, que apagaria o Process sem histórico',
     async (currentStatus) => {
-      const client = {
-        id: 'client-1',
-        name: 'Cliente',
-        surname: 'Teste',
-        email: 'cliente@example.com',
-      };
-      const specialist = {
-        id: 'specialist-1',
-        name: 'Especialista',
-        surname: 'Teste',
-        email: 'especialista@example.com',
-        speciality: ProductType.CAR,
-      };
-      const process = {
-        id: 'process-1',
-        status: ProcessStatus.SCHEDULING,
-      };
       const appointment = {
         id: 'appointment-1',
-        client_id: client.id,
-        specialist_id: specialist.id,
-        product_type: null,
-        product_id: null,
+        client_id: 'client-1',
+        specialist_id: 'specialist-1',
         status: currentStatus,
-        notes: null,
-        appointment_datetime:
-          currentStatus === StatusAgendamento.SCHEDULED
-            ? new Date('2099-01-01T10:00:00.000Z')
-            : null,
-        created_at: new Date('2026-01-01T00:00:00.000Z'),
-        updated_at: new Date('2026-01-01T00:00:00.000Z'),
-        client,
-        specialist,
-        process,
-      };
-      const updatedAppointment = {
-        ...appointment,
-        status: StatusAgendamento.CANCELLED,
-        process: null,
-      };
-      const deleteHistory = jest.fn().mockResolvedValue({ count: 1 });
-      const deleteProcess = jest.fn().mockResolvedValue({ count: 1 });
-      const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([{ locked: null }]),
-        appointment: {
-          findUnique: jest.fn().mockResolvedValue(appointment),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-          findUniqueOrThrow: jest.fn().mockResolvedValue(updatedAppointment),
-        },
-        process: { deleteMany: deleteProcess },
-        processStatusHistory: { deleteMany: deleteHistory },
+        appointment_datetime: new Date('2026-01-01T10:00:00.000Z'),
+        process: { id: 'process-1', status: ProcessStatus.SCHEDULING },
       };
       const prisma = {
         appointment: { findUnique: jest.fn().mockResolvedValue(appointment) },
-        $transaction: jest.fn(async (callback) => callback(tx)),
+        $transaction: jest.fn(),
       } as any;
       const service = new AppointmentsService(prisma, {} as any, {} as any);
 
-      const result = await service.updateStatus(
-        appointment.id,
-        { status: StatusAgendamento.CANCELLED },
-        appointment.client_id,
-        UserRole.CUSTOMER,
+      await expect(
+        service.updateStatus(
+          appointment.id,
+          { status: StatusAgendamento.CANCELLED },
+          appointment.specialist_id,
+          UserRole.SPECIALIST,
+        ),
+      ).rejects.toThrow(
+        'Apenas agendamentos ainda não confirmados podem ser cancelados',
       );
-
-      expect(tx.appointment.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            id: appointment.id,
-            status: currentStatus,
-            updated_at: appointment.updated_at,
-          }),
-          data: expect.objectContaining({
-            status: StatusAgendamento.CANCELLED,
-          }),
-        }),
-      );
-      expect(deleteHistory).toHaveBeenCalledWith({
-        where: { processId: process.id },
-      });
-      expect(deleteProcess).toHaveBeenCalledWith({
-        where: {
-          id: process.id,
-          status: ProcessStatus.SCHEDULING,
-        },
-      });
-      expect(deleteHistory.mock.invocationCallOrder[0]).toBeLessThan(
-        deleteProcess.mock.invocationCallOrder[0],
-      );
-      expect(result.status).toBe(StatusAgendamento.CANCELLED);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
     },
   );
+
+  it('cancela PENDING e remove o Process SCHEDULING na mesma transação', async () => {
+    const currentStatus = StatusAgendamento.PENDING;
+    const client = {
+      id: 'client-1',
+      name: 'Cliente',
+      surname: 'Teste',
+      email: 'cliente@example.com',
+    };
+    const specialist = {
+      id: 'specialist-1',
+      name: 'Especialista',
+      surname: 'Teste',
+      email: 'especialista@example.com',
+      speciality: ProductType.CAR,
+    };
+    const process = {
+      id: 'process-1',
+      status: ProcessStatus.SCHEDULING,
+    };
+    const appointment = {
+      id: 'appointment-1',
+      client_id: client.id,
+      specialist_id: specialist.id,
+      product_type: null,
+      product_id: null,
+      status: currentStatus,
+      notes: null,
+      appointment_datetime: null,
+      created_at: new Date('2026-01-01T00:00:00.000Z'),
+      updated_at: new Date('2026-01-01T00:00:00.000Z'),
+      client,
+      specialist,
+      process,
+    };
+    const updatedAppointment = {
+      ...appointment,
+      status: StatusAgendamento.CANCELLED,
+      process: null,
+    };
+    const deleteHistory = jest.fn().mockResolvedValue({ count: 1 });
+    const deleteProcess = jest.fn().mockResolvedValue({ count: 1 });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: null }]),
+      appointment: {
+        findUnique: jest.fn().mockResolvedValue(appointment),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(updatedAppointment),
+      },
+      process: { deleteMany: deleteProcess },
+      processStatusHistory: { deleteMany: deleteHistory },
+    };
+    const prisma = {
+      appointment: { findUnique: jest.fn().mockResolvedValue(appointment) },
+      $transaction: jest.fn(async (callback) => callback(tx)),
+    } as any;
+    const service = new AppointmentsService(prisma, {} as any, {} as any);
+
+    const result = await service.updateStatus(
+      appointment.id,
+      { status: StatusAgendamento.CANCELLED },
+      appointment.client_id,
+      UserRole.CUSTOMER,
+    );
+
+    expect(tx.appointment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: appointment.id,
+          status: currentStatus,
+          updated_at: appointment.updated_at,
+        }),
+        data: expect.objectContaining({
+          status: StatusAgendamento.CANCELLED,
+        }),
+      }),
+    );
+    expect(deleteHistory).toHaveBeenCalledWith({
+      where: { processId: process.id },
+    });
+    expect(deleteProcess).toHaveBeenCalledWith({
+      where: {
+        id: process.id,
+        status: ProcessStatus.SCHEDULING,
+      },
+    });
+    expect(deleteHistory.mock.invocationCallOrder[0]).toBeLessThan(
+      deleteProcess.mock.invocationCallOrder[0],
+    );
+    expect(result.status).toBe(StatusAgendamento.CANCELLED);
+  });
 
   it('rejeita a transição quando perde a reivindicação concorrente do appointment', async () => {
     const appointment = {

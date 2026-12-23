@@ -13,6 +13,40 @@ import ConsultancyRequestModal from "./ConsultancyRequestModal";
 afterEach(cleanup);
 
 describe("ConsultancyRequestModal", () => {
+  // #275: o cliente precisa saber que a próxima tela (Calendly) é para
+  // escolher quando falar com o especialista.
+  it("avisa que a próxima tela é a agenda quando o envio abre o calendário", () => {
+    render(
+      <ConsultancyRequestModal
+        specialistName="Ana Silva"
+        opensCalendar
+        onClose={vi.fn()}
+        onSubmit={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Na próxima tela, selecione quando você quer falar com seu especialista.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Escolher data e horário" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("não mostra o aviso quando não há calendário", () => {
+    render(
+      <ConsultancyRequestModal
+        specialistName="Ana Silva"
+        onClose={vi.fn()}
+        onSubmit={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(/próxima tela/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Enviar solicitação" })).toBeTruthy();
+  });
+
   it.each(["", " \n\t ", "a".repeat(501)])(
     "rejects invalid reason before invoking registration: %p",
     async (reason) => {

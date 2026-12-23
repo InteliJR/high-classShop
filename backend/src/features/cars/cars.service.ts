@@ -5,6 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Prisma, ProductType } from '@prisma/client';
+import { withOwnerBlock } from 'src/shared/actor-context/actor-context.service';
 import { CreateCarDto } from './dto/create-car.dto';
 import { UpdateCarDto } from './dto/update-car.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
@@ -24,8 +25,14 @@ import {
   PreparedProductImage,
   ProductImageInput,
 } from '../products/product-image-preparation';
-import { buildProductSearchConditions } from 'src/shared/helpers/product-search.helper';
-import { applyRangeFilters } from 'src/shared/helpers/product-range.helper';
+import {
+  buildProductSearchConditions,
+  parseProductStatus,
+} from 'src/shared/helpers/product-search.helper';
+import {
+  applyCurrencyFilter,
+  applyRangeFilters,
+} from 'src/shared/helpers/product-range.helper';
 
 @Injectable()
 export class CarsService {
@@ -110,7 +117,11 @@ export class CarsService {
 
     // Separação dos filtros
     const where: any = {};
-    if (!includeInactive) where.is_active = true;
+    // A gestão de produtos pode pedir só ativos ou só inativos.
+    const isActive = includeInactive
+      ? parseProductStatus(appliedFilters?.status)
+      : true;
+    if (isActive !== undefined) where.is_active = isActive;
 
     // Exact
     const exacts: ExactCarFilters = {
@@ -149,6 +160,7 @@ export class CarsService {
       },
       km: { min: undefined, max: appliedFilters?.km_max, integer: true },
     });
+    applyCurrencyFilter(where, appliedFilters?.currency);
 
     // Filtro por especialista (usado na tela "Meus Produtos")
     if (appliedFilters?.specialist_id) {
@@ -200,7 +212,9 @@ export class CarsService {
     );
 
     return {
-      data: carEntities,
+      data: includeInactive
+        ? await withOwnerBlock(this.prismaService, carEntities, ProductType.CAR)
+        : carEntities,
       count: total,
       filters: appliedFilters,
     };
@@ -315,6 +329,28 @@ export class CarsService {
     } catch (error) {
       if (error instanceof NotFoundException) throw error;
       throw new Error(`Erro ao deletar carro: ${error.message}`);
+    }
+  }
+
+  async reactivate(
+    id: string,
+    client: PrismaService | Prisma.TransactionClient = this.prismaService,
+  ) {
+    try {
+      await updateProductWithMonetaryLock(client, {
+        productType: ProductType.CAR,
+        productId: id,
+        data: {
+          is_active: true,
+          deactivated_at: null,
+          deactivated_by_sync_job_id: null,
+        },
+        notFoundMessage: 'Carro não encontrado',
+      });
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof NotFoundException) throw error;
+      throw new Error(`Erro ao reativar carro: ${error.message}`);
     }
   }
 

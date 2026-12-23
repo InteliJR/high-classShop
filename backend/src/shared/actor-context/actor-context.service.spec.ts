@@ -44,6 +44,45 @@ describe('ActorContextService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it.each([
+    [{ ...activeSpecialist, role: UserRole.CUSTOMER }],
+    [{ ...activeSpecialist, is_active: false }],
+    [{ ...activeSpecialist, speciality: ProductType.BOAT }],
+  ])('accepts a blocked owner only when asked to (%s)', async (record) => {
+    prisma.user.findUnique.mockResolvedValue(record);
+
+    await expect(
+      service.resolve(
+        { id: 'admin-1', role: UserRole.ADMIN } as any,
+        activeSpecialist.id,
+        ProductType.CAR,
+        { allowBlockedOwner: true },
+      ),
+    ).resolves.toMatchObject({
+      actorId: 'admin-1',
+      specialistId: activeSpecialist.id,
+      delegated: true,
+    });
+  });
+
+  it('allowBlockedOwner still denies unknown users and other actors', async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+    const resolveAs = (actor: object) =>
+      service.resolve(actor as any, activeSpecialist.id, ProductType.CAR, {
+        allowBlockedOwner: true,
+      });
+
+    await expect(
+      resolveAs({ id: 'admin-1', role: UserRole.ADMIN }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      resolveAs({ ...activeSpecialist, id: 'specialist-2' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      resolveAs({ ...activeSpecialist, is_active: false }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('keeps the ADMIN as actor and the SPECIALIST as represented party', async () => {
     prisma.user.findUnique.mockResolvedValue(activeSpecialist);
 

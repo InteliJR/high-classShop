@@ -21,12 +21,15 @@ export type tipoAeronaveValues = string
 // Filtros
 // Carro
 export interface FiltersCarMeta {
+  // Busca textual no servidor: marca, modelo, estado ou ano exato (4 dígitos)
+  search?: string;
     marca?: string;
     modelo?: string;
     ano_min?: number;
     ano_max?: number;
     preco_min?: number;
     preco_max?: number;
+    currency?: ProductCurrency;
     estado?: estadoValues;
     tipo_categoria?:tipoCategoriaCarValues;
     cor?: string;
@@ -38,12 +41,15 @@ export interface FiltersCarMeta {
 }
 //Barco
 export interface FiltersBoatsMeta {
+  // Busca textual no servidor: marca, modelo, estado ou ano exato (4 dígitos)
+  search?: string;
   marca?: string;
   modelo?: string;
   ano_min?: number;
   ano_max?: number;
   preco_min?: number;
   preco_max?: number;
+  currency?: ProductCurrency;
   estado?: estadoValues;
   tipo_embarcacao?: tipoEmbarcacaoBoatsValues;
   tamanho?: tamanhoBoatsValues;
@@ -55,12 +61,15 @@ export interface FiltersBoatsMeta {
 } 
 // Aeronave
 export interface FiltersAircraftsMeta {
+  // Busca textual no servidor: marca, modelo, estado ou ano exato (4 dígitos)
+  search?: string;
   marca?: string;
   modelo?: string;
   ano_min?: number;
   ano_max?: number;
   preco_min?: number;
   preco_max?: number;
+  currency?: ProductCurrency;
   estado?: estadoValues;
   tipo_embarcacao?: tipoEmbarcacaoBoatsValues;
   categoria?: string;

@@ -72,3 +72,63 @@ describe("ProfilePage Calendly payload", () => {
     expect(getUserById).toHaveBeenCalledWith(profile.id);
   });
 });
+
+describe("ProfilePage phone", () => {
+  beforeEach(() => {
+    vi.mocked(updateUser).mockResolvedValue(profile);
+    vi.mocked(getCalendlyOAuthStatus).mockResolvedValue({ connected: false, calendly_user_uri: null, expires_at: null, is_active: false });
+    vi.mocked(getMyAdvisor).mockResolvedValue(null);
+  });
+  afterEach(() => { cleanup(); vi.resetAllMocks(); useAuth.setState({ user: null }); });
+
+  const phoneInput = () => screen.findByPlaceholderText("(11) 99999-9999") as Promise<HTMLInputElement>;
+  const save = () => fireEvent.click(screen.getByRole("button", { name: "Salvar Alterações" }));
+
+  it.each([
+    ["11987654321", "(11) 98765-4321"],
+    ["1132654321", "(11) 3265-4321"],
+    // Antes: applyPhoneMask mostrava "(55) 11987-6543".
+    ["5511987654321", "(11) 98765-4321"],
+    ["+55 11 98765-4321", "(11) 98765-4321"],
+    ["+1 415 555 0100", "+1 415 555 0100"],
+  ])("prefills stored phone %j as %j", async (stored, shown) => {
+    vi.mocked(getUserById).mockResolvedValue({ ...profile, phone: stored });
+    renderPage("CUSTOMER");
+    await waitFor(async () => expect((await phoneInput()).value).toBe(shown));
+  });
+
+  it.each(["5511987654321", "+1 415 555 0100"])(
+    "does not rewrite an untouched stored phone %j when saving other fields",
+    async (stored) => {
+      vi.mocked(getUserById).mockResolvedValue({ ...profile, phone: stored });
+      renderPage("CUSTOMER");
+      await waitFor(async () => expect((await phoneInput()).value).not.toBe(""));
+      save();
+      await waitFor(() => expect(updateUser).toHaveBeenCalledOnce());
+      expect(Object.hasOwn(vi.mocked(updateUser).mock.calls[0][1], "phone")).toBe(false);
+    },
+  );
+
+  it("does not save an edited phone from another country as a wrong local number", async () => {
+    vi.mocked(getUserById).mockResolvedValue({ ...profile, phone: "+1 415 555 0100" });
+    renderPage("CUSTOMER");
+    const input = await phoneInput();
+    await waitFor(() => expect(input.value).toBe("+1 415 555 0100"));
+    fireEvent.change(input, { target: { value: "+1 415 555 01009" } });
+    expect(input.value).toBe("+1 415 555 01009");
+    save();
+    expect(await screen.findByText("Informe o telefone com DDD: (11) 99999-9999.")).toBeTruthy();
+    expect(updateUser).not.toHaveBeenCalled();
+  });
+
+  it("sends the edited phone as local digits", async () => {
+    vi.mocked(getUserById).mockResolvedValue({ ...profile, phone: "5511987654321" });
+    renderPage("CUSTOMER");
+    const input = await phoneInput();
+    await waitFor(() => expect(input.value).toBe("(11) 98765-4321"));
+    fireEvent.change(input, { target: { value: "21912345678" } });
+    expect(input.value).toBe("(21) 91234-5678");
+    save();
+    await waitFor(() => expect(updateUser).toHaveBeenCalledWith(profile.id, expect.objectContaining({ phone: "21912345678" })));
+  });
+});

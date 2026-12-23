@@ -6,6 +6,7 @@ import ForgotPasswordPage from "../pages/auth/ForgotPasswordPage";
 import ResetPasswordPage from "../pages/auth/ResetPasswordPage";
 import RegisterPage from "../pages/auth/RegisterPage";
 import ProtectedRoute from "./ProtectedRoute";
+import ProcessLinkRedirect from "./ProcessLinkRedirect";
 import ConsultantDashboard from "../pages/consultant/ConsultantDashboard";
 import ConsultantClientsPage from "../pages/consultant/ConsultantClientsPage";
 import ConsultantProcessesPage from "../pages/consultant/ConsultantProcessesPage";
@@ -46,6 +47,8 @@ import WhitelabelPage from "../pages/whitelabel/WhitelabelPage";
 import AdminSpecialistJourneyShell from "../components/admin/AdminSpecialistJourneyShell";
 import SpecialistJourneyOverviewPage from "../pages/admin/SpecialistJourneyOverviewPage";
 import SpecialistJourneyProductsPage from "../pages/admin/SpecialistJourneyProductsPage";
+import AdminProductsPage from "../pages/admin/AdminProductsPage";
+import AdminProductEditPage from "../pages/admin/AdminProductEditPage";
 
 export default function RouterApp() {
   const routerApp = createBrowserRouter([
@@ -322,6 +325,26 @@ export default function RouterApp() {
       ),
     },
     {
+      path: "/admin/products",
+      element: (
+        <MainLayout>
+          <ProtectedRoute allowedRoles={["ADMIN"]}>
+            <AdminProductsPage />
+          </ProtectedRoute>
+        </MainLayout>
+      ),
+    },
+    {
+      path: "/admin/products/edit/:productType/:id",
+      element: (
+        <MainLayout>
+          <ProtectedRoute allowedRoles={["ADMIN"]}>
+            <AdminProductEditPage />
+          </ProtectedRoute>
+        </MainLayout>
+      ),
+    },
+    {
       path: "/admin/journey",
       element: (
         <MainLayout>
@@ -494,6 +517,15 @@ export default function RouterApp() {
             <MeetingRoomPage />
           </ProtectedRoute>
         </MainLayout>
+      ),
+    },
+    // Links de e-mail: /processes/:id → página de processos do papel logado
+    {
+      path: "/processes/:processId",
+      element: (
+        <ProtectedRoute>
+          <ProcessLinkRedirect />
+        </ProtectedRoute>
       ),
     },
     // Advisor routes

@@ -41,9 +41,27 @@ describe('CompaniesService.findBySlug', () => {
       name: 'Alpha',
       slug: 'alpha',
       logoUrl: 'https://logo',
+      logo: null,
       backgroundImageUrl: 'https://logo',
       color_identity: ['#111', '#222'],
     });
+  });
+
+  it('devolve o logo legado (base64) quando ele não está no S3', async () => {
+    const { svc } = mkSvc({
+      id: 'c1',
+      name: 'Alpha',
+      slug: 'alpha',
+      logo: 'iVBORw0KGgo',
+      background_image: null,
+      color_identity: [],
+    });
+    (svc as any).resolveLogoUrl = jest.fn().mockResolvedValue(null);
+
+    const result = await svc.findBySlug('alpha');
+
+    expect(result.logoUrl).toBeNull();
+    expect(result.logo).toBe('iVBORw0KGgo');
   });
 
   it('retorna backgroundImageUrl null quando o escritório não configurou imagem', async () => {

@@ -25,6 +25,7 @@ import CopyableContact from "./CopyableContact";
 import SpecialistContactCard from "./SpecialistContactCard";
 import AppointmentDateTimeModal from "../appointments/AppointmentDateTimeModal";
 import { buildWhatsAppHref } from "../../lib/whatsapp";
+import { formatPhone } from "../../utils/mask";
 import { getContextualStatusMessage } from "../../utils/processStatusMessages";
 import {
   getProcessCompletionReason,
@@ -86,6 +87,8 @@ interface ProcessCardProps {
   onSelectProduct?: () => void; // Callback para abrir seleção de produto em consultoria
   specialistSpeciality?: SpecialityType; // Especialidade do especialista para filtrar produtos
   adminJourney?: boolean;
+  /** Avisa a página para não recarregar a lista, o que fecharia a janela. */
+  onDialogOpenChange?: (isOpen: boolean) => void;
 }
 
 /**
@@ -102,6 +105,7 @@ export default function ProcessCard({
   isClientView = false,
   onSelectProduct,
   adminJourney = false,
+  onDialogOpenChange,
 }: ProcessCardProps) {
   const navigate = useNavigate();
   const [showUpdateModal, setShowUpdateModal] = useState(false);
@@ -139,6 +143,17 @@ export default function ProcessCard({
   const dateTimeTriggerRef = useRef<HTMLButtonElement | null>(null);
   const rejectionTriggerRef = useRef<HTMLButtonElement | null>(null);
 
+  const isDialogOpen =
+    showUpdateModal ||
+    showRejectModal ||
+    showAdvanceConfirm ||
+    dateTimeAction !== null;
+  useEffect(() => {
+    if (!isDialogOpen) return;
+    onDialogOpenChange?.(true);
+    return () => onDialogOpenChange?.(false);
+  }, [isDialogOpen, onDialogOpenChange]);
+
   // Verifica se é um processo de consultoria (sem produto atribuído)
   const isConsultancy = !process.product_type || !process.product_id;
   const canManuallyAdvanceProcess =
@@ -155,7 +170,7 @@ export default function ProcessCard({
   const counterpart = isClientView ? process.specialist : process.client;
   const counterpartLabel = isClientView ? "especialista" : "cliente";
   const counterpartEmail = counterpart?.email?.trim() || null;
-  const counterpartPhone = counterpart?.phone?.trim() || null;
+  const counterpartPhone = formatPhone(counterpart?.phone) || null;
   const whatsAppHref = counterpartPhone ? buildWhatsAppHref(counterpartPhone) : null;
   const isAppointmentConfirmed =
     process.appointment_status === "SCHEDULED" ||
@@ -170,20 +185,35 @@ export default function ProcessCard({
   // Cliente só vê botão se reunião já foi iniciada pelo especialista
   const canStartOrJoinMeeting =
     isAppointmentConfirmed && process.status === "SCHEDULING";
+  const hasScheduledTimePassed =
+    hasValidScheduledMeetingDate &&
+    (scheduledMeetingDate as Date).getTime() <= Date.now();
+  // Mesma regra do backend: depois que o processo sai do agendamento, a reunião
+  // conta como realizada quando foi encerrada ou quando o horário já passou.
+  const hasMeetingTakenPlace =
+    Boolean(meetingSession?.ended_at) ||
+    (process.status !== "SCHEDULING" && hasScheduledTimePassed);
   const hasActiveAppointment =
     process.appointment_status === "PENDING" ||
-    process.appointment_status === "SCHEDULED";
+    (process.appointment_status === "SCHEDULED" && !hasMeetingTakenPlace);
   const hasActiveMeeting = Boolean(
     meetingSession && !meetingSession.ended_at && meetingSession.is_active !== false,
   );
   const isNonTerminalProcess =
     process.status !== "COMPLETED" && process.status !== "REJECTED";
   const shouldLookupMeeting =
-    canStartOrJoinMeeting || (isNonTerminalProcess && !hasActiveAppointment);
+    isNonTerminalProcess && process.appointment_status !== "PENDING";
+  // Horário passou e a reunião não foi encerrada: o especialista pode recusar,
+  // mesmo com a sala aberta, respondendo se a reunião aconteceu.
+  const needsMeetingAnswer =
+    !isClientView &&
+    process.status === "SCHEDULING" &&
+    process.appointment_status === "SCHEDULED" &&
+    hasScheduledTimePassed &&
+    !meetingSession?.ended_at;
   const canRejectProcess =
     isNonTerminalProcess &&
-    !hasActiveAppointment &&
-    !hasActiveMeeting &&
+    (needsMeetingAnswer || (!hasActiveAppointment && !hasActiveMeeting)) &&
     meetingLookupState === "ready" &&
     meetingVerifiedProcess === process;
   const canSpecialistReschedule =
@@ -450,6 +480,23 @@ export default function ProcessCard({
     }
   };
 
+  const conversationDoneButton = !isClientView && hasActiveMeeting && (
+    <button
+      onClick={handleConversationDone}
+      disabled={isConversationDoneLoading}
+      className="w-full mb-2 inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-700 text-white rounded-lg font-medium hover:bg-emerald-800 transition disabled:opacity-50"
+    >
+      {isConversationDoneLoading ? (
+        <Loader2 className="animate-spin h-4 w-4 text-white" />
+      ) : (
+        <>
+          <CheckCircle size={16} />
+          Já conversei com o cliente
+        </>
+      )}
+    </button>
+  );
+
   // Map process status to step index
   // REJECTED substitui o último passo (COMPLETED)
   const statusSteps: Record<string, number> = {
@@ -625,7 +672,8 @@ export default function ProcessCard({
               )}
             </p>
           </div>
-          {formattedAppointmentDate && formattedAppointmentTime && (
+          {formattedAppointmentDate && formattedAppointmentTime &&
+            process.appointment_status !== "CANCELLED" && (
             <p className="mt-2 text-xs text-slate-700">
               Reunião agendada para <strong>{formattedAppointmentDate}</strong> às{" "}
               <strong>{formattedAppointmentTime}</strong>
@@ -733,6 +781,9 @@ export default function ProcessCard({
           </div>
         )}
 
+        {/* Reunião que ficou aberta depois que o processo avançou */}
+        {!canStartOrJoinMeeting && conversationDoneButton}
+
         {/* Meeting actions - after appointment confirmation */}
         {canStartOrJoinMeeting && (
           <div className="mb-4 p-3 bg-slate-100 border border-slate-300 rounded-lg">
@@ -747,6 +798,12 @@ export default function ProcessCard({
                       ? "Agora selecione o produto para iniciar a negociação com o cliente."
                       : "Inicie a reunião com o cliente ou entre na reunião já criada."}
                   </p>
+                  {needsMeetingAnswer && canRejectProcess && (
+                    <p className="text-xs text-slate-700 mb-2">
+                      A reunião não aconteceu? Use “Recusar processo” para
+                      encerrar.
+                    </p>
+                  )}
                   {canSpecialistReschedule && (
                     <button
                       type="button"
@@ -777,22 +834,7 @@ export default function ProcessCard({
                       </>
                     )}
                   </button>
-                  {meetingSession && !meetingSession.ended_at && (
-                    <button
-                      onClick={handleConversationDone}
-                      disabled={isConversationDoneLoading}
-                      className="w-full mb-2 inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-700 text-white rounded-lg font-medium hover:bg-emerald-800 transition disabled:opacity-50"
-                    >
-                      {isConversationDoneLoading ? (
-                        <Loader2 className="animate-spin h-4 w-4 text-white" />
-                      ) : (
-                        <>
-                          <CheckCircle size={16} />
-                          Já conversei com o cliente
-                        </>
-                      )}
-                    </button>
-                  )}
+                  {conversationDoneButton}
                   {isConsultancy && onSelectProduct && (
                     <button
                       onClick={onSelectProduct}
@@ -1232,6 +1274,7 @@ export default function ProcessCard({
         }}
         process={process}
         reasonRequired={adminJourney}
+        askMeetingHappened={needsMeetingAnswer}
       />
 
       <AppointmentDateTimeModal

@@ -9,6 +9,7 @@ import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { NotificationService } from 'src/features/notifications/notification.service';
 import { jwtConstants } from 'src/auth/constants';
+import { getFrontendUrl } from 'src/shared/utils/frontend-url';
 
 @Injectable()
 export class CustomerAdvisorsService {
@@ -58,7 +59,7 @@ export class CustomerAdvisorsService {
       },
     });
 
-    const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:5173';
+    const frontendUrl = getFrontendUrl();
     const acceptUrl = `${frontendUrl}/advisor/accept?token=${token}`;
     const customerName = `${customer.name} ${customer.surname ?? ''}`.trim();
 

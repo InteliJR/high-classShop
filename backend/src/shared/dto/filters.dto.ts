@@ -24,6 +24,8 @@ export class FiltersCarMeta {
   ano_max?: number;
   preco_min?: number;
   preco_max?: number;
+  // Moeda da faixa de preço (sem cotação, a faixa vale numa moeda só)
+  currency?: string;
   estado?: estadoValues;
   tipo_categoria?: tipoCategoriaCarValues;
   cor?: string;
@@ -32,6 +34,8 @@ export class FiltersCarMeta {
   combustivel?: combustivelCarValues;
   // Filtro adicional para vincular produtos a um especialista específico
   specialist_id?: string;
+  // Gestão de produtos: active | inactive (ausente = os dois)
+  status?: string;
 }
 export class ContainsCarFilters {
   marca?: string;
@@ -63,6 +67,8 @@ export class FiltersBoatMeta {
   ano_max?: number;
   preco_min?: number;
   preco_max?: number;
+  // Moeda da faixa de preço (sem cotação, a faixa vale numa moeda só)
+  currency?: string;
   estado?: estadoValues;
   tipo_embarcacao?: tipoEmbarcacaoBoatValues;
   tamanho?: tamanhoBoatValues;
@@ -71,6 +77,8 @@ export class FiltersBoatMeta {
   motor?: string;
   // Filtro adicional para vincular produtos a um especialista específico
   specialist_id?: string;
+  // Gestão de produtos: active | inactive (ausente = os dois)
+  status?: string;
 }
 export class ExactBoatFilters {
   estado?: estadoValues;
@@ -96,6 +104,8 @@ export class FiltersAircraftMeta {
   ano_max?: number;
   preco_min?: number;
   preco_max?: number;
+  // Moeda da faixa de preço (sem cotação, a faixa vale numa moeda só)
+  currency?: string;
   estado?: estadoValues;
   categoria?: string;
   tipo_aeronave?: tipoAeronaveValues;
@@ -103,6 +113,8 @@ export class FiltersAircraftMeta {
   assentos_max?: number;
   // Filtro adicional para vincular produtos a um especialista específico
   specialist_id?: string;
+  // Gestão de produtos: active | inactive (ausente = os dois)
+  status?: string;
 }
 export class ExactAircraftFilters {
   tipo_aeronave?: tipoAeronaveValues;

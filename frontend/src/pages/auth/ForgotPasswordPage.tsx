@@ -31,7 +31,7 @@ export default function ForgotPasswordPage() {
       setErrorMessage(
         error?.friendlyMessage ||
           error?.response?.data?.message ||
-          "Nao foi possivel enviar o e-mail. Tente novamente mais tarde.",
+          "Não foi possível enviar o e-mail. Tente novamente mais tarde.",
       );
     } finally {
       setIsSubmitting(false);

@@ -25,7 +25,8 @@ function mockSpecialist(value: PublicSpecialistProfile) {
 const reason = "Preciso de orientação para escolher um carro";
 async function submitReason(value = reason) {
   fireEvent.change(await screen.findByRole("textbox", { name: "Comente brevemente sobre o motivo dessa conversa" }), { target: { value } });
-  fireEvent.click(screen.getByRole("button", { name: "Enviar solicitação" }));
+  // Com Calendly o botão leva à agenda (#275).
+  fireEvent.click(screen.getByRole("button", { name: /^(Enviar solicitação|Escolher data e horário)$/ }));
 }
 function renderPage() {
   const context = { user: { id: "customer-1", name: "Cliente", surname: "Teste", email: "cliente@example.com", role: "CUSTOMER" } } as AuthContextProps;
@@ -63,6 +64,7 @@ describe("ConsultoriaPage capability", () => {
     mockSpecialist({ ...specialist, calendly_scheduling_available: true });
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Solicitar Reunião" }));
+    expect(await screen.findByText("Na próxima tela, selecione quando você quer falar com seu especialista.")).toBeTruthy();
     await submitReason();
     await waitFor(() => expect(openPopup).toHaveBeenCalledWith("appointment-1", specialist.calendly_url));
     expect(createConsultancyAppointment).toHaveBeenCalledWith(expect.objectContaining({ scheduling_method: "CALENDLY" }));

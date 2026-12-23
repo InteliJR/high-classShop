@@ -113,6 +113,7 @@ resposta:
 Controller: `backend/src/auth/auth.controller.ts`
 
 - `POST /auth/register`
+  - limite: 10 requisições por IP a cada 15 minutos; acima disso, responde 429
   - payload:
 ```json
 {
@@ -371,7 +372,9 @@ Cada domínio expõe:
   "toSpecialistId": "uuid"
 }
 ```
-- `DELETE /cars|boats|aircrafts/:id`
+- `GET /cars|boats|aircrafts/admin/all` (ADMIN e SPECIALIST) — gestão de produtos, com ativos e inativos. Query: `page`, `perPage`, `search`, `status=active|inactive` (ausente traz os dois), `target_specialist_id`. O especialista vê só os próprios; o admin com `target_specialist_id` vê os daquele especialista e, sem ele, a lista geral de todos. Cada item traz `owner_block`: `null` quando o admin pode agir em nome do dono ou o motivo quando não pode (dono inativo, sem papel de especialista, de outra especialidade ou ausente); nesses casos só a transferência e a desativação funcionam (sem dono, só a transferência).
+- `PATCH /cars|boats|aircrafts/:id/reactivate` (ADMIN e SPECIALIST) — devolve ao catálogo um produto desativado (`is_active: true`, limpa `deactivated_at`). Acesso: o especialista dono ou o admin com o `target_specialist_id` do dono, que precisa poder ser representado (`owner_block: null`). Auditado como `PRODUCT_REACTIVATE`. Resposta: `{ "ok": true }`.
+- `DELETE /cars|boats|aircrafts/:id` — desativa (exclusão lógica, `is_active: false`); processos, propostas e contratos vinculados ficam intactos. Acesso: o especialista dono ou o admin com o `target_specialist_id` do dono, mesmo que o dono esteja excluído, inativo ou tenha mudado de papel ou especialidade. Auditado como `PRODUCT_DEACTIVATE`.
   - payload:
 ```json
 {
@@ -694,12 +697,14 @@ Controller: `backend/src/features/processes/processes.controller.ts`
 - `PATCH /processes/:id/reject`
   - Payload: `RejectProcessDto`
   - Resposta: processo rejeitado
+  - Regra: bloqueado com agendamento em aberto ou reunião ativa. Em `SCHEDULING`, um agendamento `PENDING` precisa ser cancelado antes; se ele já foi confirmado e a reunião não foi encerrada, só o especialista (ou o admin que o representa) recusa, depois do horário marcado, e precisa enviar `meeting_happened`: `false` cancela o agendamento (`CANCELLED`), `true` o conclui (`COMPLETED`). Se a sala estiver aberta, a recusa a encerra. Nas etapas seguintes, a recusa é liberada quando a reunião foi encerrada ou o horário marcado passou, e o agendamento é concluído junto
 - `POST /processes/:id/confirm-appointment`
   - Payload: vazio
   - Resposta: transição de estado para negociação
 - `POST /processes/:id/cancel-appointment`
   - Payload: vazio
   - Resposta: cancelamento com limpeza de vínculo de agenda/processo
+  - Regra: só para agendamento `PENDING`, porque apaga o processo e o agendamento. Depois de confirmado, use `PATCH /processes/:id/reject`
 
 ## 4.8 Appointments + Calendly
 Controllers:
@@ -748,6 +753,7 @@ Controllers:
 - `PUT /appointments/:id/status`
   - Payload: `UpdateAppointmentStatusDto`
   - Resposta: status atualizado
+  - Regra: `CANCELLED` só a partir de `PENDING`
 - `POST /appointments/pending`
   - payload:
 ```json
@@ -1030,6 +1036,7 @@ Controller: `backend/src/features/meetings/meetings.controller.ts`
 - `POST /meetings/process/:processId/conversation-done`
   - Payload: opcional
   - Resposta: fechamento de conversa + transição do processo
+  - Efeito: conclui o agendamento (`SCHEDULED` → `COMPLETED`), inclusive em consultoria ainda sem produto
 
 ---
 
@@ -1050,6 +1057,10 @@ Controller: `backend/src/features/meetings/meetings.controller.ts`
 - Estilo: sem emojis, header `#1e293b`, subjects "Ação — contexto | BMF Lux Brokerage", footer "BMF Lux Brokerage — Marketplace de Bens de Luxo".
 - Templates ativos: `sendAppointmentCreatedEmail`, `sendAppointmentConfirmedEmail`, `sendAppointmentCancelledEmail`, `sendMeetingStartedEmail`, `sendMeetingAdvancedEmail`, `sendMeetingReminderEmail`, `sendProposalReceivedEmail`, `sendProposalAcceptedEmail`, `sendProposalRejectedEmail`, `sendProcessStatusChangedEmail`, `sendContractGeneratedEmail`, `sendContractSentEmail`, `sendContractSignedEmail`, `sendContractStatusChangedEmail`, `sendAdvisorInviteEmail`.
 - Serviços: `backend/src/aws/ses.service.ts`, `backend/src/features/notifications/notification.service.ts`.
+- Remetente: `EMAIL_FROM` (padrão `noreply@bmfbrokerage.com`, definido em `backend/src/aws/email-sender.config.ts`). No SES em **us-east-1** a identidade verificada é o domínio `bmfbrokerage.com`. `mail.bmfbrokerage.com` é o MAIL FROM do SES (recebe os bounces) e não deve ser usado como remetente, como recomenda a AWS. A conta já saiu do sandbox nessa região; em `us-east-2` ela continua em sandbox e não deve ser usada. Região do SES: `SES_REGION` > `AWS_REGION` > `us-east-1`.
+- Cópia para a BMF: toda notificação sai com cópia oculta (Bcc) para `EMAIL_COPY_TO`. Ficam sem cópia a recuperação de senha e todos os convites (cliente, consultor, gerente, especialista e assessor), porque o link desses e-mails dá acesso a uma conta. Sem a variável, os e-mails saem sem cópia e o backend avisa no log ao subir. O endereço fica só no ambiente, porque o repositório é público. Só o `NotificationService` envia cópia, com `withEmailCopy()` (`email-sender.config.ts`); um tipo novo com link que dê acesso à conta deve entrar em `TYPES_WITHOUT_COPY`. A cópia conta como um destinatário a mais na cota do SES.
+- Links: sempre via `getFrontendUrl()`; links de processo usam `/processes/:id`, que o frontend redireciona para a página de processos do papel logado. Datas em `America/Sao_Paulo`.
+- Teste ponta a ponta: `cd backend && npm run email:test -- <destinatario> [--dry-run] [--only=chave] [--out=pasta] [--list]` renderiza e envia todos os templates com dados fictícios pelo SES configurado no ambiente (sem banco).
 
 ## 5.3 Calendly (OAuth + webhook)
 - OAuth: especialista conecta conta via authorize/callback; tokens ficam associados e protegidos.
