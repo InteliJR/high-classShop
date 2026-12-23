@@ -171,16 +171,23 @@ export default function ProcessCard({
   // Cliente só vê botão se reunião já foi iniciada pelo especialista
   const canStartOrJoinMeeting =
     isAppointmentConfirmed && process.status === "SCHEDULING";
+  // Mesma regra do backend: depois que o processo sai do agendamento, a reunião
+  // conta como realizada quando foi encerrada ou quando o horário já passou.
+  const hasMeetingTakenPlace =
+    Boolean(meetingSession?.ended_at) ||
+    (process.status !== "SCHEDULING" &&
+      hasValidScheduledMeetingDate &&
+      (scheduledMeetingDate as Date).getTime() <= Date.now());
   const hasActiveAppointment =
     process.appointment_status === "PENDING" ||
-    process.appointment_status === "SCHEDULED";
+    (process.appointment_status === "SCHEDULED" && !hasMeetingTakenPlace);
   const hasActiveMeeting = Boolean(
     meetingSession && !meetingSession.ended_at && meetingSession.is_active !== false,
   );
   const isNonTerminalProcess =
     process.status !== "COMPLETED" && process.status !== "REJECTED";
   const shouldLookupMeeting =
-    canStartOrJoinMeeting || (isNonTerminalProcess && !hasActiveAppointment);
+    isNonTerminalProcess && process.appointment_status !== "PENDING";
   const canRejectProcess =
     isNonTerminalProcess &&
     !hasActiveAppointment &&
@@ -450,6 +457,23 @@ export default function ProcessCard({
       setIsAdvancing(false);
     }
   };
+
+  const conversationDoneButton = !isClientView && hasActiveMeeting && (
+    <button
+      onClick={handleConversationDone}
+      disabled={isConversationDoneLoading}
+      className="w-full mb-2 inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-700 text-white rounded-lg font-medium hover:bg-emerald-800 transition disabled:opacity-50"
+    >
+      {isConversationDoneLoading ? (
+        <Loader2 className="animate-spin h-4 w-4 text-white" />
+      ) : (
+        <>
+          <CheckCircle size={16} />
+          Já conversei com o cliente
+        </>
+      )}
+    </button>
+  );
 
   // Map process status to step index
   // REJECTED substitui o último passo (COMPLETED)
@@ -734,6 +758,9 @@ export default function ProcessCard({
           </div>
         )}
 
+        {/* Reunião que ficou aberta depois que o processo avançou */}
+        {!canStartOrJoinMeeting && conversationDoneButton}
+
         {/* Meeting actions - after appointment confirmation */}
         {canStartOrJoinMeeting && (
           <div className="mb-4 p-3 bg-slate-100 border border-slate-300 rounded-lg">
@@ -778,22 +805,7 @@ export default function ProcessCard({
                       </>
                     )}
                   </button>
-                  {meetingSession && !meetingSession.ended_at && (
-                    <button
-                      onClick={handleConversationDone}
-                      disabled={isConversationDoneLoading}
-                      className="w-full mb-2 inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-700 text-white rounded-lg font-medium hover:bg-emerald-800 transition disabled:opacity-50"
-                    >
-                      {isConversationDoneLoading ? (
-                        <Loader2 className="animate-spin h-4 w-4 text-white" />
-                      ) : (
-                        <>
-                          <CheckCircle size={16} />
-                          Já conversei com o cliente
-                        </>
-                      )}
-                    </button>
-                  )}
+                  {conversationDoneButton}
                   {isConsultancy && onSelectProduct && (
                     <button
                       onClick={onSelectProduct}

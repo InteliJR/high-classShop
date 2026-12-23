@@ -10,6 +10,7 @@ import {
   getMeetingByProcess,
   getProcessCompletionReason,
   getProcessWithActiveContract,
+  markConversationDone,
   rejectProcess,
 } from "../../services/processes.service";
 import { rescheduleAppointment } from "../../services/appointments.service";
@@ -453,6 +454,104 @@ describe("ProcessCard appointment time actions", () => {
       }
     },
   );
+
+  it.each([
+    { actor: "specialist", isClientView: false, status: "NEGOTIATION" as const },
+    { actor: "customer", isClientView: true, status: "NEGOTIATION" as const },
+    { actor: "specialist", isClientView: false, status: "DOCUMENTATION" as const },
+  ])(
+    "lets the $actor reject in $status after the meeting time even if the appointment is still SCHEDULED",
+    async ({ isClientView, status }) => {
+      renderCard(
+        {
+          ...baseProcess,
+          status,
+          appointment_status: "SCHEDULED",
+          appointment_datetime: "2026-01-01T10:00:00.000Z",
+        },
+        { isClientView },
+      );
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Recusar processo" }),
+      );
+      expect(screen.getByText("Rejeitar Processo")).toBeTruthy();
+    },
+  );
+
+  it("offers rejection for an early meeting already ended with the appointment still SCHEDULED", async () => {
+    vi.mocked(getMeetingByProcess).mockResolvedValue({
+      id: "meeting-ended",
+      process_id: baseProcess.id,
+      meet_link: "https://meet.example/ended",
+      started_at: "2026-09-16T20:00:00.000Z",
+      ended_at: "2026-09-16T21:00:00.000Z",
+      is_active: false,
+    });
+    renderCard({
+      ...baseProcess,
+      status: "NEGOTIATION",
+      appointment_status: "SCHEDULED",
+      appointment_datetime: "2099-09-20T17:30:00.000Z",
+    });
+
+    expect(
+      await screen.findByRole("button", { name: "Recusar processo" }),
+    ).toBeTruthy();
+  });
+
+  it("does not offer rejection in NEGOTIATION while the meeting is still to come", async () => {
+    renderCard({
+      ...baseProcess,
+      status: "NEGOTIATION",
+      appointment_status: "SCHEDULED",
+      appointment_datetime: "2099-09-20T17:30:00.000Z",
+    });
+
+    await waitFor(() => expect(getMeetingByProcess).toHaveBeenCalledOnce());
+    await act(async () => {});
+    expect(
+      screen.queryByRole("button", { name: "Recusar processo" }),
+    ).toBeNull();
+  });
+
+  it("lets only the specialist close a meeting left open after the process advanced", async () => {
+    vi.mocked(getMeetingByProcess).mockResolvedValue({
+      id: "meeting-active",
+      process_id: baseProcess.id,
+      meet_link: "https://meet.example/active",
+      started_at: "2026-09-16T20:00:00.000Z",
+      ended_at: null,
+      is_active: true,
+    });
+    vi.mocked(markConversationDone).mockResolvedValue({
+      processTransition: { requires_product_selection: false },
+    } as never);
+    const onStatusUpdated = vi.fn();
+    const process = {
+      ...baseProcess,
+      status: "NEGOTIATION" as const,
+      appointment_status: "SCHEDULED" as const,
+      appointment_datetime: "2026-01-01T10:00:00.000Z",
+    };
+
+    const { unmount } = renderCard(process, { onStatusUpdated });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Já conversei com o cliente" }),
+    );
+    await waitFor(() => expect(onStatusUpdated).toHaveBeenCalledOnce());
+    expect(markConversationDone).toHaveBeenCalledWith(process.id);
+    expect(
+      screen.queryByRole("button", { name: "Recusar processo" }),
+    ).toBeNull();
+    unmount();
+
+    renderCard(process, { isClientView: true });
+    await act(async () => {});
+    expect(
+      screen.queryByRole("button", { name: "Já conversei com o cliente" }),
+    ).toBeNull();
+  });
 
   it("does not offer process rejection while a meeting is active", async () => {
     vi.mocked(getMeetingByProcess).mockResolvedValue({

@@ -49,6 +49,8 @@ import { PENDING_APPOINTMENT_DATETIME_PATTERN } from '../appointments/dto';
 import {
   acquireSpecialistScheduleLock,
   assertSpecialistScheduleAvailable,
+  completeHeldAppointment,
+  SCHEDULE_SLOT_MS,
 } from '../appointments/appointment-schedule-lock';
 import { isStaleMeetingInitializationClaim } from '../meetings/meeting-initialization-claim';
 import { ActorContext } from 'src/shared/actor-context/actor-context.service';
@@ -103,6 +105,22 @@ export type CreateOnBehalfInput = {
   createdBy: string;
   actorLabel: string;
 };
+
+/**
+ * A reunião já aconteceu? Ou foi encerrada na plataforma, ou o horário marcado
+ * passou. O segundo critério só vale para quem já saiu de SCHEDULING: antes
+ * disso, horário passado pode ser só um não comparecimento.
+ */
+function hasMeetingTakenPlace(
+  appointment: { appointment_datetime: Date | null },
+  meetingSession: { ended_at: Date | null } | null | undefined,
+): boolean {
+  return (
+    Boolean(meetingSession?.ended_at) ||
+    (appointment.appointment_datetime != null &&
+      appointment.appointment_datetime.getTime() <= Date.now())
+  );
+}
 
 @Injectable()
 export class ProcessesService {
@@ -1784,6 +1802,8 @@ export class ProcessesService {
 
     // 6. Ler produto, validar e atualizar processo atomicamente
     const updatedProcess = await this.prismaService.$transaction(async (tx) => {
+      // Ordem global dos locks: agenda → produto → deduplicação.
+      await acquireSpecialistScheduleLock(tx, process.specialist_id);
       await acquireProductMonetaryLock(tx, {
         productType: productType as ProductType,
         productId: dto.product_id,
@@ -1797,6 +1817,13 @@ export class ProcessesService {
           car: true,
           boat: true,
           aircraft: true,
+          meeting_session: {
+            select: {
+              ended_at: true,
+              started_at: true,
+              calendar_event_id: true,
+            },
+          },
         },
       });
       this.assertRepresentedSpecialist(
@@ -1981,6 +2008,24 @@ export class ProcessesService {
             details: { process_id: processId },
           },
         });
+      }
+
+      // Produto pode ser escolhido antes ou durante a reunião, inclusive por
+      // telefone, sem sala. O horário só é liberado quando a reunião foi
+      // encerrada ou o intervalo reservado na agenda acabou.
+      const meetingSession = processForAssignment.meeting_session;
+      const isMeetingOpen =
+        Boolean(meetingSession && !meetingSession.ended_at) &&
+        !isStaleMeetingInitializationClaim(meetingSession);
+      const isSlotOver =
+        appointment.appointment_datetime != null &&
+        appointment.appointment_datetime.getTime() + SCHEDULE_SLOT_MS <
+          Date.now();
+      if (
+        meetingSession?.ended_at ||
+        (isSlotOver && !isMeetingOpen)
+      ) {
+        await completeHeldAppointment(tx, appointment.id);
       }
 
       if (processForAssignment.status === ProcessStatus.SCHEDULING) {
@@ -2390,6 +2435,7 @@ export class ProcessesService {
                   client_id: true,
                   specialist_id: true,
                   status: true,
+                  appointment_datetime: true,
                 },
               },
               meeting_session: {
@@ -2463,14 +2509,30 @@ export class ProcessesService {
               'Agendamento não corresponde aos participantes do processo',
             );
           }
+          // O cancelamento do agendamento só existe em SCHEDULING. Depois da
+          // reunião não há o que cancelar, mesmo que ele siga SCHEDULED.
+          const isScheduling =
+            existingProcess.status === ProcessStatus.SCHEDULING;
+          const isMeetingOver =
+            existingProcess.appointment?.status ===
+              StatusAgendamento.SCHEDULED &&
+            (isScheduling
+              ? Boolean(existingProcess.meeting_session?.ended_at)
+              : hasMeetingTakenPlace(
+                  existingProcess.appointment,
+                  existingProcess.meeting_session,
+                ));
           if (
             existingProcess.appointment &&
             (existingProcess.appointment.status === StatusAgendamento.PENDING ||
               existingProcess.appointment.status ===
-                StatusAgendamento.SCHEDULED)
+                StatusAgendamento.SCHEDULED) &&
+            !isMeetingOver
           ) {
             throw new BadRequestException(
-              'Cancele o agendamento pelo fluxo próprio antes de rejeitar o processo',
+              isScheduling
+                ? 'Cancele o agendamento pelo fluxo próprio antes de rejeitar o processo'
+                : 'A reunião deste processo ainda não aconteceu. A recusa fica disponível depois do horário marcado.',
             );
           }
           if (
@@ -2524,6 +2586,12 @@ export class ProcessesService {
                 details: { process_id: processId },
               },
             });
+          }
+
+          // Encerrado o processo, um agendamento SCHEDULED esquecido impediria
+          // nova consultoria e a transferência do produto.
+          if (isMeetingOver) {
+            await completeHeldAppointment(tx, existingProcess.appointment_id);
           }
 
           const process = await tx.process.findUniqueOrThrow({

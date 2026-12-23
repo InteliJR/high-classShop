@@ -697,6 +697,7 @@ Controller: `backend/src/features/processes/processes.controller.ts`
 - `PATCH /processes/:id/reject`
   - Payload: `RejectProcessDto`
   - Resposta: processo rejeitado
+  - Regra: bloqueado com agendamento em aberto ou reunião ativa. Em `SCHEDULING`, cancele o agendamento; nas etapas seguintes, a recusa é liberada quando a reunião foi encerrada ou o horário marcado passou, e o agendamento é concluído junto
 - `POST /processes/:id/confirm-appointment`
   - Payload: vazio
   - Resposta: transição de estado para negociação
@@ -1033,6 +1034,7 @@ Controller: `backend/src/features/meetings/meetings.controller.ts`
 - `POST /meetings/process/:processId/conversation-done`
   - Payload: opcional
   - Resposta: fechamento de conversa + transição do processo
+  - Efeito: conclui o agendamento (`SCHEDULED` → `COMPLETED`), inclusive em consultoria ainda sem produto
 
 ---
 
