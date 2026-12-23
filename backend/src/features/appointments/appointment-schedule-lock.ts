@@ -7,18 +7,20 @@ import {
 } from '@prisma/client';
 import { suggestNextAvailableSlots } from 'src/shared/utils/date.utils';
 
+/** Intervalo que uma reunião ocupa na agenda, antes e depois do horário. */
+export const SCHEDULE_SLOT_MS = 60 * 60 * 1000;
+
 export function buildOccupiedScheduleWhere(
   specialistId: string,
   appointmentDateTime: Date,
   excludeAppointmentId?: string,
 ): Prisma.AppointmentWhereInput {
-  const hour = 60 * 60 * 1000;
   return {
     specialist_id: specialistId,
     ...(excludeAppointmentId ? { id: { not: excludeAppointmentId } } : {}),
     appointment_datetime: {
-      gte: new Date(appointmentDateTime.getTime() - hour),
-      lte: new Date(appointmentDateTime.getTime() + hour),
+      gte: new Date(appointmentDateTime.getTime() - SCHEDULE_SLOT_MS),
+      lte: new Date(appointmentDateTime.getTime() + SCHEDULE_SLOT_MS),
     },
     OR: [
       { status: StatusAgendamento.SCHEDULED },

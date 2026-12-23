@@ -50,6 +50,7 @@ import {
   acquireSpecialistScheduleLock,
   assertSpecialistScheduleAvailable,
   completeHeldAppointment,
+  SCHEDULE_SLOT_MS,
 } from '../appointments/appointment-schedule-lock';
 import { isStaleMeetingInitializationClaim } from '../meetings/meeting-initialization-claim';
 import { ActorContext } from 'src/shared/actor-context/actor-context.service';
@@ -2009,15 +2010,20 @@ export class ProcessesService {
         });
       }
 
-      // Produto pode ser escolhido antes ou durante a reunião; nesses casos o
-      // horário continua ocupado na agenda do especialista.
+      // Produto pode ser escolhido antes ou durante a reunião, inclusive por
+      // telefone, sem sala. O horário só é liberado quando a reunião foi
+      // encerrada ou o intervalo reservado na agenda acabou.
       const meetingSession = processForAssignment.meeting_session;
       const isMeetingOpen =
         Boolean(meetingSession && !meetingSession.ended_at) &&
         !isStaleMeetingInitializationClaim(meetingSession);
+      const isSlotOver =
+        appointment.appointment_datetime != null &&
+        appointment.appointment_datetime.getTime() + SCHEDULE_SLOT_MS <
+          Date.now();
       if (
-        !isMeetingOpen &&
-        hasMeetingTakenPlace(appointment, meetingSession)
+        meetingSession?.ended_at ||
+        (isSlotOver && !isMeetingOpen)
       ) {
         await completeHeldAppointment(tx, appointment.id);
       }

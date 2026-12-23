@@ -1080,6 +1080,12 @@ describe('ProcessesService — snapshot de entrada na negociação', () => {
       1,
     ],
     [
+      'a conversa por telefone começou há poucos minutos',
+      { appointment_datetime: new Date(Date.now() - 5 * 60 * 1000) },
+      null,
+      0,
+    ],
+    [
       'a reunião ainda vai acontecer',
       { appointment_datetime: new Date('2099-01-01T10:00:00.000Z') },
       null,
