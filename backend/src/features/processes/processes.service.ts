@@ -2556,9 +2556,16 @@ export class ProcessesService {
                 : 'Com a reunião confirmada, só o especialista pode recusar o processo, e apenas depois do horário marcado.',
             );
           }
-          if (needsMeetingAnswer && meetingHappened === undefined) {
+          // `null` passa pela validação do DTO e não conta como resposta.
+          const hasMeetingAnswer = typeof meetingHappened === 'boolean';
+          if (needsMeetingAnswer && !hasMeetingAnswer) {
             throw new BadRequestException(
               'Informe se a reunião aconteceu antes de recusar o processo.',
+            );
+          }
+          if (!needsMeetingAnswer && hasMeetingAnswer) {
+            throw new ConflictException(
+              'A situação da reunião mudou. Recarregue e tente novamente.',
             );
           }
           const isNoShow = needsMeetingAnswer && !meetingHappened;
@@ -2588,13 +2595,25 @@ export class ProcessesService {
               needsMeetingAnswer &&
               !isMeetingInitializationClaim(existingProcess.meeting_session)
             ) {
-              await tx.meetingSession.updateMany({
+              const endedMeeting = await tx.meetingSession.updateMany({
                 where: {
                   id: existingProcess.meeting_session.id,
                   ended_at: null,
                 },
                 data: { ended_at: new Date(), ended_by_id: rejectedById },
               });
+              if (endedMeeting.count === 1 && context && this.delegatedAudit) {
+                await this.delegatedAudit.record(
+                  {
+                    context,
+                    action: 'MEETING_END',
+                    resourceType: 'MEETING',
+                    resourceId: existingProcess.meeting_session.id,
+                    metadata: { processId },
+                  },
+                  tx,
+                );
+              }
             } else {
               throw new BadRequestException(
                 'Encerre a reunião antes de rejeitar o processo',

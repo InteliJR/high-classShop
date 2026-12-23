@@ -2916,22 +2916,78 @@ describe('ProcessesService — autorização centralizada de processos', () => {
       },
     );
 
-    it('não recusa sem a resposta de quem atendeu', async () => {
-      const { service, processUpdateMany, appointmentUpdateMany } =
-        rejectionService(
-          heldMeetingProcess(ProcessStatus.SCHEDULING, past, null),
+    it.each([undefined, null])(
+      'não recusa sem a resposta de quem atendeu (%s)',
+      async (meetingHappened) => {
+        const { service, processUpdateMany, appointmentUpdateMany } =
+          rejectionService(
+            heldMeetingProcess(ProcessStatus.SCHEDULING, past, null),
+          );
+
+        await expect(
+          service.rejectProcess(
+            '99999999-9999-4999-8999-999999999999',
+            assignedSpecialistId,
+            undefined,
+            UserRole.SPECIALIST,
+            null,
+            undefined,
+            meetingHappened as any,
+          ),
+        ).rejects.toThrow('Informe se a reunião aconteceu');
+        expect(processUpdateMany).not.toHaveBeenCalled();
+        expect(appointmentUpdateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([ProcessStatus.SCHEDULING, ProcessStatus.NEGOTIATION])(
+      'pede para recarregar se a reunião foi encerrada antes da resposta (%s)',
+      async (status) => {
+        const { service, processUpdateMany } = rejectionService(
+          heldMeetingProcess(status, past, ended),
         );
 
-      await expect(
-        service.rejectProcess(
-          '99999999-9999-4999-8999-999999999999',
-          assignedSpecialistId,
-          undefined,
-          UserRole.SPECIALIST,
-        ),
-      ).rejects.toThrow('Informe se a reunião aconteceu');
-      expect(processUpdateMany).not.toHaveBeenCalled();
-      expect(appointmentUpdateMany).not.toHaveBeenCalled();
+        await expect(
+          service.rejectProcess(
+            '99999999-9999-4999-8999-999999999999',
+            assignedSpecialistId,
+            undefined,
+            UserRole.SPECIALIST,
+            null,
+            undefined,
+            false,
+          ),
+        ).rejects.toThrow('A situação da reunião mudou');
+        expect(processUpdateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it('registra na auditoria quando o admin encerra a sala ao recusar', async () => {
+      const { service } = rejectionService(
+        heldMeetingProcess(ProcessStatus.SCHEDULING, past, {
+          id: 'meeting-1',
+          calendar_event_id: 'spaces/abc',
+          started_at: past,
+          ended_at: null,
+        } as any),
+      );
+      const record = jest.fn().mockResolvedValue(undefined);
+      (service as any).delegatedAudit = { record };
+
+      await service.rejectProcess(
+        '99999999-9999-4999-8999-999999999999',
+        'adadadad-adad-4dad-8dad-adadadadadad',
+        'Cliente não compareceu',
+        UserRole.ADMIN,
+        null,
+        { specialistId: assignedSpecialistId, delegated: true } as ActorContext,
+        false,
+      );
+
+      expect(record.mock.calls.map(([event]) => event.action)).toEqual([
+        'MEETING_END',
+        'PROCESS_REJECT',
+      ]);
     });
 
     it('reunião feita fora da plataforma conclui o agendamento sem dizer que ela não aconteceu', async () => {
