@@ -55,7 +55,7 @@ export class RateLimitGuard implements CanActivate {
       throw new HttpException(
         {
           statusCode: HttpStatus.TOO_MANY_REQUESTS,
-          message: 'Too many requests, please try again later',
+          message: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.',
           retryAfter,
         },
         HttpStatus.TOO_MANY_REQUESTS,
@@ -67,8 +67,13 @@ export class RateLimitGuard implements CanActivate {
   }
 
   private generateKey(request: any): string {
-    // Use IP + endpoint as key
-    const ip = request.ip || request.connection.remoteAddress;
+    // Use IP + endpoint as key.
+    // Atrás do proxy do Railway, request.ip é o IP do proxy, e todos os clientes
+    // dividiriam o mesmo limite. O Railway informa o cliente em X-Real-IP.
+    const ip =
+      request.headers['x-real-ip'] ||
+      request.ip ||
+      request.connection.remoteAddress;
     const endpoint = request.route?.path || request.url;
     return `${ip}:${endpoint}`;
   }

@@ -17,7 +17,9 @@
  * - Carrega backend/.env se existir, sem sobrescrever variáveis já definidas
  *   (em produção, rode com as variáveis do ambiente, ex.: `railway run ...`).
  * - Variáveis usadas: AWS_REGION (ou SES_REGION), AWS_ACCESS_KEY_ID,
- *   AWS_SECRET_ACCESS_KEY, EMAIL_FROM, FRONTEND_URL.
+ *   AWS_SECRET_ACCESS_KEY, EMAIL_FROM, EMAIL_COPY_TO, FRONTEND_URL.
+ * - Com EMAIL_COPY_TO definido, cada mensagem também vai em cópia oculta para a
+ *   BMF, como em produção (exceto convites e recuperação de senha).
  * - Os tokens nos links (convite, recuperação de senha, assessor) são falsos ou
  *   assinados com um segredo descartável: não funcionam na plataforma real.
  */
@@ -38,6 +40,7 @@ import { getFrontendUrl } from 'src/shared/utils/frontend-url';
 type Sent = {
   source?: string;
   to?: string[];
+  copy?: string[];
   subject?: string;
   html?: string;
   text?: string;
@@ -118,6 +121,7 @@ function instrumentSesClient(
       const base = {
         source: input.Source,
         to: input.Destination?.ToAddresses,
+        copy: input.Destination?.BccAddresses,
         subject: input.Message?.Subject?.Data,
         html: input.Message?.Body?.Html?.Data,
         text: input.Message?.Body?.Text?.Data,
@@ -594,7 +598,7 @@ async function main() {
       if (!message.ok) failures++;
       const status = message.ok ? 'OK  ' : 'FAIL';
       console.log(
-        `${status} ${prefix} — "${message.subject ?? '?'}" de ${message.source ?? '?'}` +
+        `${status} ${prefix} — "${message.subject ?? '?'}" de ${message.source ?? '?'}, cópia: ${message.copy?.join(', ') ?? 'nenhuma'}` +
           (message.ok
             ? ` (MessageId ${message.messageId})`
             : ` — ${message.error}`),

@@ -6,7 +6,11 @@ import { randomUUID } from 'crypto';
 import { validateEmail } from 'src/shared/email-validator';
 import { formatCurrency } from 'src/shared/utils/format.utils';
 import { getFrontendUrl } from 'src/shared/utils/frontend-url';
-import { resolveEmailFrom } from 'src/aws/email-sender.config';
+import {
+  resolveEmailCopyTo,
+  resolveEmailFrom,
+  withEmailCopy,
+} from 'src/aws/email-sender.config';
 import {
   NON_RETRYABLE_SES_ERRORS,
   RECIPIENT_SCOPED_SES_ERRORS,
@@ -44,6 +48,13 @@ import {
 // da reunião sairia com 3h a mais.
 const EMAIL_TIME_ZONE = 'America/Sao_Paulo';
 
+/**
+ * Tipos que nunca vão em cópia para a BMF: o link do e-mail dá acesso a uma
+ * conta, então só o destinatário pode recebê-lo. Os demais convites saem pelo
+ * SesService, que não envia cópia.
+ */
+const TYPES_WITHOUT_COPY = new Set(['PASSWORD_RESET', 'ADVISOR_INVITE']);
+
 /** Escapa qualquer valor interpolado em HTML (null/undefined viram ''). */
 function esc(value: unknown): string {
   return escapeHtml(value === null || value === undefined ? '' : String(value));
@@ -71,6 +82,7 @@ export class NotificationService {
   private readonly logger = new Logger(NotificationService.name);
   private readonly sesClient: SESClient;
   private readonly fromEmail: string;
+  private readonly copyToEmail?: string;
   private readonly frontendUrl: string;
   private readonly notificationsEnabled: boolean;
 
@@ -92,6 +104,12 @@ export class NotificationService {
     // Reuse SES client from SesService
     this.sesClient = this.sesService.getClient();
     this.fromEmail = resolveEmailFrom(this.configService);
+    this.copyToEmail = resolveEmailCopyTo(this.configService);
+    if (!this.copyToEmail) {
+      this.logger.warn(
+        'EMAIL_COPY_TO ausente ou inválido: e-mails saem SEM cópia para a BMF',
+      );
+    }
     this.frontendUrl = getFrontendUrl();
     this.notificationsEnabled =
       this.configService.get('NOTIFICATIONS_ENABLED', 'true') === 'true';
@@ -151,6 +169,7 @@ export class NotificationService {
     textBody: string,
   ): Promise<boolean> {
     const correlationId = randomUUID();
+    const copyTo = TYPES_WITHOUT_COPY.has(type) ? undefined : this.copyToEmail;
 
     try {
       const validationResult = validateEmail(recipientEmail);
@@ -193,7 +212,7 @@ export class NotificationService {
           // Wrap SES call with timeout
           const sendCommand = new SendEmailCommand({
             Source: this.fromEmail,
-            Destination: { ToAddresses: [recipientEmail] },
+            Destination: withEmailCopy(recipientEmail, copyTo),
             Message: {
               Subject: { Data: sanitizeSubject(subject), Charset: 'UTF-8' },
               Body: {
