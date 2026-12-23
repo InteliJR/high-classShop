@@ -51,7 +51,10 @@ import {
   assertSpecialistScheduleAvailable,
   completeHeldAppointment,
 } from '../appointments/appointment-schedule-lock';
-import { isStaleMeetingInitializationClaim } from '../meetings/meeting-initialization-claim';
+import {
+  isMeetingInitializationClaim,
+  isStaleMeetingInitializationClaim,
+} from '../meetings/meeting-initialization-claim';
 import { ActorContext } from 'src/shared/actor-context/actor-context.service';
 import { DelegatedActionAuditService } from 'src/shared/actor-context/delegated-action-audit.service';
 
@@ -2375,6 +2378,7 @@ export class ProcessesService {
     requesterRole?: UserRole,
     requesterCompanyId?: string | null,
     context?: ActorContext,
+    meetingHappened?: boolean,
   ): Promise<ProcessWithHistory> {
     try {
       const [updatedProcess, updatedStatusHistory] =
@@ -2523,9 +2527,9 @@ export class ProcessesService {
                   existingProcess.appointment,
                   existingProcess.meeting_session,
                 ));
-          // Horário passou e a reunião não aconteceu: só quem atende encerra.
-          // Uma reunião em andamento é barrada logo abaixo.
-          const isNoShow =
+          // Horário passou e a reunião não foi encerrada: só quem atende sabe se
+          // ela aconteceu (sala vazia, telefone, link externo), então responde.
+          const needsMeetingAnswer =
             isScheduling &&
             !isMeetingOver &&
             existingProcess.appointment?.status ===
@@ -2539,7 +2543,7 @@ export class ProcessesService {
               existingProcess.appointment.status ===
                 StatusAgendamento.SCHEDULED) &&
             !isMeetingOver &&
-            !isNoShow
+            !needsMeetingAnswer
           ) {
             if (!isScheduling) {
               throw new BadRequestException(
@@ -2552,6 +2556,12 @@ export class ProcessesService {
                 : 'Com a reunião confirmada, só o especialista pode recusar o processo, e apenas depois do horário marcado.',
             );
           }
+          if (needsMeetingAnswer && meetingHappened === undefined) {
+            throw new BadRequestException(
+              'Informe se a reunião aconteceu antes de recusar o processo.',
+            );
+          }
+          const isNoShow = needsMeetingAnswer && !meetingHappened;
           const recordedReason =
             rejectionReason ||
             (isNoShow ? 'A reunião não aconteceu' : undefined);
@@ -2574,6 +2584,17 @@ export class ProcessesService {
                   'A inicialização da reunião mudou. Recarregue e tente novamente.',
                 );
               }
+            } else if (
+              needsMeetingAnswer &&
+              !isMeetingInitializationClaim(existingProcess.meeting_session)
+            ) {
+              await tx.meetingSession.updateMany({
+                where: {
+                  id: existingProcess.meeting_session.id,
+                  ended_at: null,
+                },
+                data: { ended_at: new Date(), ended_by_id: rejectedById },
+              });
             } else {
               throw new BadRequestException(
                 'Encerre a reunião antes de rejeitar o processo',
@@ -2610,7 +2631,7 @@ export class ProcessesService {
 
           // Encerrado o processo, um agendamento SCHEDULED esquecido impediria
           // nova consultoria e a transferência do produto.
-          if (isMeetingOver) {
+          if (isMeetingOver || (needsMeetingAnswer && meetingHappened)) {
             await completeHeldAppointment(tx, existingProcess.appointment_id);
           } else if (isNoShow) {
             await tx.appointment.updateMany({
@@ -2656,6 +2677,7 @@ export class ProcessesService {
                 metadata: {
                   from: existingProcess.status,
                   reason: recordedReason ?? null,
+                  ...(needsMeetingAnswer ? { meetingHappened } : {}),
                 },
               },
               tx,

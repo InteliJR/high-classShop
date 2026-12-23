@@ -494,11 +494,37 @@ describe("ProcessCard appointment time actions", () => {
         await screen.findByRole("button", { name: "Recusar processo" }),
       );
       expect(screen.getByText(/A reunião não aconteceu\?/)).toBeTruthy();
+      const submit = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Confirmar Rejeição",
+      });
+      expect(submit.disabled).toBe(true);
+      fireEvent.click(screen.getByLabelText("Não aconteceu"));
+      fireEvent.click(submit);
+      await waitFor(() =>
+        expect(rejectProcess).toHaveBeenCalledWith(noShow.id, undefined, false),
+      );
+    });
+
+    it("lets the specialist reject with the room still open", async () => {
+      vi.mocked(getMeetingByProcess).mockResolvedValue({
+        id: "meeting-active",
+        process_id: baseProcess.id,
+        meet_link: "https://meet.example/active",
+        started_at: "2026-01-01T10:00:00.000Z",
+        ended_at: null,
+        is_active: true,
+      });
+      renderCard(noShow);
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Recusar processo" }),
+      );
+      fireEvent.click(screen.getByLabelText(/^Aconteceu/));
       fireEvent.click(
         screen.getByRole("button", { name: "Confirmar Rejeição" }),
       );
       await waitFor(() =>
-        expect(rejectProcess).toHaveBeenCalledWith(noShow.id, undefined),
+        expect(rejectProcess).toHaveBeenCalledWith(noShow.id, undefined, true),
       );
     });
 
@@ -518,11 +544,14 @@ describe("ProcessCard appointment time actions", () => {
       expect(submit.disabled).toBe(true);
 
       fireEvent.change(reason, { target: { value: "Cliente não compareceu" } });
+      expect(submit.disabled).toBe(true);
+      fireEvent.click(screen.getByLabelText("Não aconteceu"));
       fireEvent.click(submit);
       await waitFor(() =>
         expect(rejectProcess).toHaveBeenCalledWith(
           noShow.id,
           "Cliente não compareceu",
+          false,
         ),
       );
     });
@@ -536,9 +565,9 @@ describe("ProcessCard appointment time actions", () => {
         null,
       ],
       [
-        "while the meeting is open",
+        "to the client while the meeting is open",
         {},
-        {},
+        { isClientView: true },
         {
           id: "meeting-active",
           process_id: baseProcess.id,
@@ -819,6 +848,7 @@ describe("ProcessCard appointment time actions", () => {
     expect(rejectProcess).toHaveBeenCalledWith(
       baseProcess.id,
       "Cliente desistiu",
+      undefined,
     );
     expect((screen.getByLabelText(/Motivo da Rejeição/i) as HTMLTextAreaElement).disabled).toBe(true);
     expect(onStatusUpdated).not.toHaveBeenCalled();

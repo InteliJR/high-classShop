@@ -569,6 +569,7 @@ export class ProcessesController {
       userRole,
       req.user?.company_id,
       context,
+      rejectProcessDto.meeting_happened,
     );
 
     return {

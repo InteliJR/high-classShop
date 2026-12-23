@@ -189,17 +189,17 @@ export default function ProcessCard({
     process.status !== "COMPLETED" && process.status !== "REJECTED";
   const shouldLookupMeeting =
     isNonTerminalProcess && process.appointment_status !== "PENDING";
-  // Horário passou e ninguém iniciou a reunião: só o especialista encerra.
-  const isNoShow =
+  // Horário passou e a reunião não foi encerrada: o especialista pode recusar,
+  // mesmo com a sala aberta, respondendo se a reunião aconteceu.
+  const needsMeetingAnswer =
     !isClientView &&
     process.status === "SCHEDULING" &&
     process.appointment_status === "SCHEDULED" &&
     hasScheduledTimePassed &&
-    !meetingSession;
+    !meetingSession?.ended_at;
   const canRejectProcess =
     isNonTerminalProcess &&
-    (!hasActiveAppointment || isNoShow) &&
-    !hasActiveMeeting &&
+    (needsMeetingAnswer || (!hasActiveAppointment && !hasActiveMeeting)) &&
     meetingLookupState === "ready" &&
     meetingVerifiedProcess === process;
   const canSpecialistReschedule =
@@ -784,7 +784,7 @@ export default function ProcessCard({
                       ? "Agora selecione o produto para iniciar a negociação com o cliente."
                       : "Inicie a reunião com o cliente ou entre na reunião já criada."}
                   </p>
-                  {isNoShow && canRejectProcess && (
+                  {needsMeetingAnswer && canRejectProcess && (
                     <p className="text-xs text-slate-700 mb-2">
                       A reunião não aconteceu? Use “Recusar processo” para
                       encerrar.
@@ -1260,6 +1260,7 @@ export default function ProcessCard({
         }}
         process={process}
         reasonRequired={adminJourney}
+        askMeetingHappened={needsMeetingAnswer}
       />
 
       <AppointmentDateTimeModal

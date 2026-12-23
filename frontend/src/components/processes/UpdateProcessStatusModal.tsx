@@ -17,6 +17,8 @@ interface UpdateProcessStatusModalProps {
   action?: "status" | "reject";
   returnFocusRef?: RefObject<HTMLElement | null>;
   reasonRequired?: boolean;
+  /** A reunião passou do horário sem ser encerrada: pergunta se ela aconteceu. */
+  askMeetingHappened?: boolean;
 }
 
 interface UpdateProcessFormData {
@@ -55,10 +57,12 @@ export default function UpdateProcessStatusModal({
   action = "status",
   returnFocusRef,
   reasonRequired = false,
+  askMeetingHappened = false,
 }: UpdateProcessStatusModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
+  const [meetingHappened, setMeetingHappened] = useState<boolean>();
   const rejectionInFlight = useRef(false);
 
   const {
@@ -109,9 +113,18 @@ export default function UpdateProcessStatusModal({
         setError("Informe o motivo da rejeição administrativa.");
         return;
       }
-      await rejectProcess(process.id, rejectionReason.trim() || undefined);
+      if (askMeetingHappened && meetingHappened === undefined) {
+        setError("Informe se a reunião aconteceu.");
+        return;
+      }
+      await rejectProcess(
+        process.id,
+        rejectionReason.trim() || undefined,
+        askMeetingHappened ? meetingHappened : undefined,
+      );
 
       setRejectionReason("");
+      setMeetingHappened(undefined);
       reset();
       onClose();
       onSuccess?.();
@@ -125,6 +138,7 @@ export default function UpdateProcessStatusModal({
 
   const handleRejectCancel = () => {
     setRejectionReason("");
+    setMeetingHappened(undefined);
     setError(null);
     onClose();
   };
@@ -164,6 +178,36 @@ export default function UpdateProcessStatusModal({
                 pode ser desfeita.
               </span>
             </Alert>
+            {askMeetingHappened && (
+              <fieldset disabled={isSubmitting}>
+                <legend className="text-sm font-medium text-gray-700 mb-2">
+                  A reunião com o cliente aconteceu?
+                </legend>
+                <div className="space-y-2">
+                  {[
+                    { value: false, label: "Não aconteceu" },
+                    {
+                      value: true,
+                      label: "Aconteceu, na plataforma ou por outro meio",
+                    },
+                  ].map((option) => (
+                    <label
+                      key={option.label}
+                      className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer"
+                    >
+                      <input
+                        type="radio"
+                        name="process-meeting-happened"
+                        checked={meetingHappened === option.value}
+                        onChange={() => setMeetingHappened(option.value)}
+                        className="h-4 w-4 shrink-0 accent-red-600"
+                      />
+                      {option.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             <div>
               <label
                 htmlFor="process-rejection-reason"
@@ -203,7 +247,11 @@ export default function UpdateProcessStatusModal({
               <button
                 type="button"
                 onClick={handleRejectConfirm}
-                disabled={isSubmitting || (reasonRequired && !rejectionReason.trim())}
+                disabled={
+                  isSubmitting ||
+                  (reasonRequired && !rejectionReason.trim()) ||
+                  (askMeetingHappened && meetingHappened === undefined)
+                }
                 className="flex-1 px-4 py-2 bg-red-600 text-white font-medium rounded-lg hover:bg-red-700 transition disabled:opacity-50"
               >
                 {isSubmitting ? "Rejeitando..." : "Confirmar Rejeição"}

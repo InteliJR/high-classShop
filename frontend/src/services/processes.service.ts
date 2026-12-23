@@ -329,10 +329,11 @@ export async function getProcessesByClient(
 export async function rejectProcess(
   processId: string,
   rejectionReason?: string,
+  meetingHappened?: boolean,
 ): Promise<Process> {
   const response = await api.patch<ApiResponse<Process>>(
     `/processes/${processId}/reject`,
-    { rejection_reason: rejectionReason },
+    { rejection_reason: rejectionReason, meeting_happened: meetingHappened },
     { withCredentials: true },
   );
   return response.data.data;
