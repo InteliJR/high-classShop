@@ -113,6 +113,7 @@ resposta:
 Controller: `backend/src/auth/auth.controller.ts`
 
 - `POST /auth/register`
+  - limite: 10 requisições por IP a cada 15 minutos; acima disso, responde 429
   - payload:
 ```json
 {
@@ -1055,6 +1056,7 @@ Controller: `backend/src/features/meetings/meetings.controller.ts`
 - Templates ativos: `sendAppointmentCreatedEmail`, `sendAppointmentConfirmedEmail`, `sendAppointmentCancelledEmail`, `sendMeetingStartedEmail`, `sendMeetingAdvancedEmail`, `sendMeetingReminderEmail`, `sendProposalReceivedEmail`, `sendProposalAcceptedEmail`, `sendProposalRejectedEmail`, `sendProcessStatusChangedEmail`, `sendContractGeneratedEmail`, `sendContractSentEmail`, `sendContractSignedEmail`, `sendContractStatusChangedEmail`, `sendAdvisorInviteEmail`.
 - Serviços: `backend/src/aws/ses.service.ts`, `backend/src/features/notifications/notification.service.ts`.
 - Remetente: `EMAIL_FROM` (padrão `noreply@bmfbrokerage.com`, definido em `backend/src/aws/email-sender.config.ts`). No SES em **us-east-1** a identidade verificada é o domínio `bmfbrokerage.com`. `mail.bmfbrokerage.com` é o MAIL FROM do SES (recebe os bounces) e não deve ser usado como remetente, como recomenda a AWS. A conta já saiu do sandbox nessa região; em `us-east-2` ela continua em sandbox e não deve ser usada. Região do SES: `SES_REGION` > `AWS_REGION` > `us-east-1`.
+- Cópia para a BMF: toda notificação sai com cópia oculta (Bcc) para `EMAIL_COPY_TO`. Ficam sem cópia a recuperação de senha e todos os convites (cliente, consultor, gerente, especialista e assessor), porque o link desses e-mails dá acesso a uma conta. Sem a variável, os e-mails saem sem cópia e o backend avisa no log ao subir. O endereço fica só no ambiente, porque o repositório é público. Só o `NotificationService` envia cópia, com `withEmailCopy()` (`email-sender.config.ts`); um tipo novo com link que dê acesso à conta deve entrar em `TYPES_WITHOUT_COPY`. A cópia conta como um destinatário a mais na cota do SES.
 - Links: sempre via `getFrontendUrl()`; links de processo usam `/processes/:id`, que o frontend redireciona para a página de processos do papel logado. Datas em `America/Sao_Paulo`.
 - Teste ponta a ponta: `cd backend && npm run email:test -- <destinatario> [--dry-run] [--only=chave] [--out=pasta] [--list]` renderiza e envia todos os templates com dados fictícios pelo SES configurado no ambiente (sem banco).
 

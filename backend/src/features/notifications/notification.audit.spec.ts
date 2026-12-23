@@ -38,6 +38,7 @@ function makeConfig(overrides: Record<string, string> = {}): ConfigService {
     AWS_SECRET_ACCESS_KEY: 'test',
     JWT_SECRET_REFERRAL: 'referral-secret',
     EMAIL_FROM: 'noreply@example.com',
+    EMAIL_COPY_TO: 'copia@example.com',
     FRONTEND_URL: 'https://app.example.com',
     NOTIFICATIONS_ENABLED: 'true',
     ...overrides,
@@ -86,6 +87,7 @@ describe('Auditoria SES — NotificationService.sendEmailSafely', () => {
     const input = lastCommand(send).input;
     expect(input.Source).toBe('noreply@example.com');
     expect(input.Destination?.ToAddresses).toEqual([VALID]);
+    expect(input.Destination?.BccAddresses).toEqual(['copia@example.com']);
     expect(input.Message?.Body?.Html?.Data).toContain(
       'https://app.example.com/catalog/cars',
     );
@@ -233,6 +235,29 @@ describe('Auditoria SES — conteúdo dos templates', () => {
     expect(body).toContain(
       'https://app.example.com/reset-password?token=tok%20en',
     );
+  });
+
+  it('recuperação de senha não vai em cópia para a BMF', async () => {
+    await service.sendPasswordResetEmail({
+      email: VALID,
+      name: 'Ana',
+      resetToken: 't',
+      expiresInMinutes: 15,
+    });
+    expect(lastCommand(send).input.Destination).toEqual({
+      ToAddresses: [VALID],
+    });
+  });
+
+  it('convite de assessor não vai em cópia para a BMF', async () => {
+    await service.sendAdvisorInviteEmail({
+      advisorEmail: VALID,
+      customerName: 'Ana',
+      acceptUrl: 'https://app.example.com/advisor/accept?token=t',
+    });
+    expect(lastCommand(send).input.Destination).toEqual({
+      ToAddresses: [VALID],
+    });
   });
 
   it('demais notificações continuam respeitando NOTIFICATIONS_ENABLED=false', async () => {

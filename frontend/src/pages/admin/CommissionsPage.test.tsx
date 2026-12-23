@@ -32,7 +32,6 @@ describe("CommissionsPage", () => {
       email: "ana@example.com",
       cpf: "",
       rg: "",
-      password_hash: "",
       speciality: "CAR" as const,
       commission_rate: null,
     };
@@ -66,7 +65,6 @@ describe("CommissionsPage", () => {
         email: "bruno@example.com",
         cpf: "",
         rg: "",
-        password_hash: "",
         speciality: "CAR",
         commission_rate: 12,
       },
@@ -93,7 +91,6 @@ describe("CommissionsPage", () => {
         email: "carla@example.com",
         cpf: "",
         rg: "",
-        password_hash: "",
         speciality: "CAR",
         commission_rate: 12,
       },
@@ -105,7 +102,6 @@ describe("CommissionsPage", () => {
       email: "carla@example.com",
       cpf: "",
       rg: "",
-      password_hash: "",
       speciality: "CAR",
       commission_rate: 1.5,
     });
