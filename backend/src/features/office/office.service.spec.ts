@@ -173,6 +173,32 @@ describe('OfficeService — tenant isolation', () => {
     );
   });
 
+  // Excluir a conta mantém a linha no banco, inativa e ainda ligada à empresa.
+  it.each([
+    ['ADMIN', SCOPE_ADMIN, { companyId: 'companyA' }],
+    ['OFFICE', SCOPE_OFFICE_A, { q: 'pedro' }],
+  ])('listClients: %s não vê contas excluídas', async (_papel, scope, opts) => {
+    const prisma = mkPrisma();
+    await mkSvc(prisma).listClients(scope, opts);
+    expect(prisma.user.findMany.mock.calls[0][0].where).toMatchObject({
+      role: 'CUSTOMER',
+      is_active: true,
+    });
+  });
+
+  it('contadores de clientes ignoram contas excluídas', async () => {
+    const prisma = mkPrisma();
+    const svc = mkSvc(prisma);
+    await svc.dashboard(SCOPE_OFFICE_A);
+    expect(prisma.user.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ role: 'CUSTOMER', is_active: true }),
+    });
+    await svc.listConsultants(SCOPE_OFFICE_A);
+    expect(prisma.user.findMany.mock.calls[0][0].select._count).toEqual({
+      select: { clients: { where: { is_active: true } } },
+    });
+  });
+
   // Admin sem companyId mantém visão global (comportamento pré-existente)
   it('listClients: ADMIN sem companyId → sem filtro de empresa', async () => {
     const prisma = mkPrisma();

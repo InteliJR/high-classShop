@@ -126,6 +126,7 @@ export class OfficeService {
       this.prisma.user.count({
         where: {
           role: UserRole.CUSTOMER,
+          is_active: true,
           OR: [
             { consultant: { company_id: companyId } },
             { company_id: companyId },
@@ -187,7 +188,7 @@ export class OfficeService {
         agency: true,
         checking_account: true,
         created_at: true,
-        _count: { select: { clients: true } },
+        _count: { select: { clients: { where: { is_active: true } } } },
       },
       orderBy: [{ is_active: 'desc' }, { name: 'asc' }],
     });
@@ -353,7 +354,8 @@ export class OfficeService {
     scope: Scope,
     opts: { consultantId?: string; q?: string; companyId?: string } = {},
   ) {
-    const where: any = { role: UserRole.CUSTOMER };
+    // Conta excluída continua no banco, inativa e ligada à empresa.
+    const where: any = { role: UserRole.CUSTOMER, is_active: true };
 
     if (scope.isAdmin) {
       // ADMIN pode opcionalmente escopar por empresa (ex: aba "Clientes" na

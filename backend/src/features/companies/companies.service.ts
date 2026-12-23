@@ -364,7 +364,7 @@ export class CompaniesService {
           email: true,
           role: true,
           created_at: true,
-          _count: { select: { clients: true } },
+          _count: { select: { clients: { where: { is_active: true } } } },
         },
         skip,
         take: perPage,
