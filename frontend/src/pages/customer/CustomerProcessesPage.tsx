@@ -95,6 +95,7 @@ export default function CustomerProcessesPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [hasPreviousPage, setHasPreviousPage] = useState(false);
+  const [isCardDialogOpen, setIsCardDialogOpen] = useState(false);
 
   const itemsPerPage = 10;
   const requestedAppointmentId = typeof location.state?.consultancyAppointmentId === "string"
@@ -155,6 +156,8 @@ export default function CustomerProcessesPage() {
   useEffect(() => {
     if (!user?.id) return;
 
+    // Recarregar a lista desmonta os cards e fecharia a janela aberta.
+    if (isCardDialogOpen) return;
     if (!hasMeetingRelevantProcesses(processes)) return;
 
     const interval = setInterval(() => {
@@ -162,7 +165,7 @@ export default function CustomerProcessesPage() {
     }, 10000);
 
     return () => clearInterval(interval);
-  }, [user?.id, currentPage, processes]);
+  }, [user?.id, currentPage, processes, isCardDialogOpen]);
 
   const handleNextPage = () => {
     if (hasNextPage) {
@@ -211,6 +214,7 @@ export default function CustomerProcessesPage() {
               process={process as any}
               product={process.product}
               isClientView={true}
+              onDialogOpenChange={setIsCardDialogOpen}
             />
           ))}
         </div>

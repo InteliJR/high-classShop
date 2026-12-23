@@ -17,6 +17,7 @@ import { validate } from 'class-validator';
 import { CreateProcessDTO } from './dto/create-process.dto';
 import { AssignProductToProcessDto } from './dto/assign-product.dto';
 import { ProcessesService } from './processes.service';
+import { ActorContext } from 'src/shared/actor-context/actor-context.service';
 import { getConsultancyReason } from './consultancy-reason';
 
 const productId = '11111111-1111-4111-8111-111111111111';
@@ -2365,6 +2366,7 @@ describe('ProcessesService — autorização centralizada de processos', () => {
     const historyCreate = jest.fn().mockResolvedValue({});
     const rejectionCreate = jest.fn().mockResolvedValue({});
     const meetingSessionDeleteMany = jest.fn().mockResolvedValue({ count: 1 });
+    const meetingSessionUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
     const appointmentUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([{ locked: null }]),
@@ -2378,7 +2380,10 @@ describe('ProcessesService — autorização centralizada de processos', () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
       processRejection: { create: rejectionCreate },
-      meetingSession: { deleteMany: meetingSessionDeleteMany },
+      meetingSession: {
+        deleteMany: meetingSessionDeleteMany,
+        updateMany: meetingSessionUpdateMany,
+      },
       appointment: { updateMany: appointmentUpdateMany },
     };
     const prisma = {
@@ -2394,6 +2399,7 @@ describe('ProcessesService — autorização centralizada de processos', () => {
       historyCreate,
       rejectionCreate,
       meetingSessionDeleteMany,
+      meetingSessionUpdateMany,
       appointmentUpdateMany,
       tx,
     };
@@ -2664,14 +2670,14 @@ describe('ProcessesService — autorização centralizada de processos', () => {
       StatusAgendamento.SCHEDULED,
       ownerClientId,
       UserRole.CUSTOMER,
-      'Cancele o agendamento pelo fluxo próprio',
+      'Com a reunião confirmada, só o especialista',
     ],
     [
       'especialista',
       StatusAgendamento.SCHEDULED,
       assignedSpecialistId,
       UserRole.SPECIALIST,
-      'Cancele o agendamento pelo fluxo próprio',
+      'Com a reunião confirmada, só o especialista',
     ],
   ])(
     '%s não rejeita processo com appointment %s',
@@ -2799,14 +2805,302 @@ describe('ProcessesService — autorização centralizada de processos', () => {
     );
 
     it.each([
-      [ProcessStatus.NEGOTIATION, future, 'ainda não aconteceu'],
-      [ProcessStatus.SCHEDULING, past, 'Cancele o agendamento'],
+      [undefined, 'A reunião não aconteceu'],
+      ['Cliente desistiu', 'Cliente desistiu'],
     ])(
-      'continua bloqueando em %s quando a reunião não aconteceu',
-      async (status, appointmentDatetime, message) => {
+      'especialista encerra o não comparecimento com motivo %s e cancela o agendamento',
+      async (reason, recordedReason) => {
+        const {
+          service,
+          appointmentUpdateMany,
+          historyCreate,
+          rejectionCreate,
+        } = rejectionService(
+          heldMeetingProcess(ProcessStatus.SCHEDULING, past, null),
+        );
+
+        await expect(
+          service.rejectProcess(
+            '99999999-9999-4999-8999-999999999999',
+            assignedSpecialistId,
+            reason,
+            UserRole.SPECIALIST,
+            null,
+            undefined,
+            false,
+          ),
+        ).resolves.toEqual(
+          expect.objectContaining({ status: ProcessStatus.REJECTED }),
+        );
+        expect(appointmentUpdateMany).toHaveBeenCalledTimes(1);
+        expect(appointmentUpdateMany).toHaveBeenCalledWith({
+          where: { id: appointmentId, status: StatusAgendamento.SCHEDULED },
+          data: { status: StatusAgendamento.CANCELLED },
+        });
+        expect(historyCreate).toHaveBeenCalledTimes(1);
+        expect(rejectionCreate).toHaveBeenCalledWith({
+          data: expect.objectContaining({ rejection_reason: recordedReason }),
+        });
+      },
+    );
+
+    it('admin encerra o não comparecimento só representando o especialista', async () => {
+      const adminId = 'adadadad-adad-4dad-8dad-adadadadadad';
+      const reject = (context?: ActorContext) => {
+        const mocks = rejectionService(
+          heldMeetingProcess(ProcessStatus.SCHEDULING, past, null),
+        );
+        return {
+          ...mocks,
+          result: mocks.service.rejectProcess(
+            '99999999-9999-4999-8999-999999999999',
+            adminId,
+            'Cliente não compareceu',
+            UserRole.ADMIN,
+            null,
+            context,
+            false,
+          ),
+        };
+      };
+
+      const delegated = reject({
+        specialistId: assignedSpecialistId,
+        delegated: true,
+      } as ActorContext);
+      await expect(delegated.result).resolves.toEqual(
+        expect.objectContaining({ status: ProcessStatus.REJECTED }),
+      );
+      expect(delegated.appointmentUpdateMany).toHaveBeenCalledTimes(1);
+
+      await expect(reject().result).rejects.toThrow('só o especialista');
+    });
+
+    it.each([
+      [
+        'especialista',
+        ProcessStatus.NEGOTIATION,
+        future,
+        assignedSpecialistId,
+        UserRole.SPECIALIST,
+        'ainda não aconteceu',
+      ],
+      [
+        'especialista',
+        ProcessStatus.SCHEDULING,
+        future,
+        assignedSpecialistId,
+        UserRole.SPECIALIST,
+        'depois do horário marcado',
+      ],
+      [
+        'cliente',
+        ProcessStatus.SCHEDULING,
+        past,
+        ownerClientId,
+        UserRole.CUSTOMER,
+        'só o especialista',
+      ],
+    ])(
+      'continua bloqueando %s em %s quando a reunião não aconteceu',
+      async (_actor, status, appointmentDatetime, actorId, role, message) => {
         const { service, processUpdateMany, appointmentUpdateMany } =
           rejectionService(
             heldMeetingProcess(status, appointmentDatetime, null),
+          );
+
+        await expect(
+          service.rejectProcess(
+            '99999999-9999-4999-8999-999999999999',
+            actorId,
+            undefined,
+            role,
+          ),
+        ).rejects.toThrow(message);
+        expect(processUpdateMany).not.toHaveBeenCalled();
+        expect(appointmentUpdateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([undefined, null])(
+      'não recusa sem a resposta de quem atendeu (%s)',
+      async (meetingHappened) => {
+        const { service, processUpdateMany, appointmentUpdateMany } =
+          rejectionService(
+            heldMeetingProcess(ProcessStatus.SCHEDULING, past, null),
+          );
+
+        await expect(
+          service.rejectProcess(
+            '99999999-9999-4999-8999-999999999999',
+            assignedSpecialistId,
+            undefined,
+            UserRole.SPECIALIST,
+            null,
+            undefined,
+            meetingHappened as any,
+          ),
+        ).rejects.toThrow('Informe se a reunião aconteceu');
+        expect(processUpdateMany).not.toHaveBeenCalled();
+        expect(appointmentUpdateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([ProcessStatus.SCHEDULING, ProcessStatus.NEGOTIATION])(
+      'pede para recarregar se a reunião foi encerrada antes da resposta (%s)',
+      async (status) => {
+        const { service, processUpdateMany } = rejectionService(
+          heldMeetingProcess(status, past, ended),
+        );
+
+        await expect(
+          service.rejectProcess(
+            '99999999-9999-4999-8999-999999999999',
+            assignedSpecialistId,
+            undefined,
+            UserRole.SPECIALIST,
+            null,
+            undefined,
+            false,
+          ),
+        ).rejects.toThrow('A situação da reunião mudou');
+        expect(processUpdateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it('registra na auditoria quando o admin encerra a sala ao recusar', async () => {
+      const { service } = rejectionService(
+        heldMeetingProcess(ProcessStatus.SCHEDULING, past, {
+          id: 'meeting-1',
+          calendar_event_id: 'spaces/abc',
+          started_at: past,
+          ended_at: null,
+        } as any),
+      );
+      const record = jest.fn().mockResolvedValue(undefined);
+      (service as any).delegatedAudit = { record };
+
+      await service.rejectProcess(
+        '99999999-9999-4999-8999-999999999999',
+        'adadadad-adad-4dad-8dad-adadadadadad',
+        'Cliente não compareceu',
+        UserRole.ADMIN,
+        null,
+        { specialistId: assignedSpecialistId, delegated: true } as ActorContext,
+        false,
+      );
+
+      expect(record.mock.calls.map(([event]) => event.action)).toEqual([
+        'MEETING_END',
+        'PROCESS_REJECT',
+      ]);
+    });
+
+    it('reunião feita fora da plataforma conclui o agendamento sem dizer que ela não aconteceu', async () => {
+      const { service, appointmentUpdateMany, rejectionCreate } =
+        rejectionService(
+          heldMeetingProcess(ProcessStatus.SCHEDULING, past, null),
+        );
+
+      await service.rejectProcess(
+        '99999999-9999-4999-8999-999999999999',
+        assignedSpecialistId,
+        undefined,
+        UserRole.SPECIALIST,
+        null,
+        undefined,
+        true,
+      );
+
+      expect(appointmentUpdateMany).toHaveBeenCalledTimes(1);
+      expect(appointmentUpdateMany).toHaveBeenCalledWith({
+        where: { id: appointmentId, status: StatusAgendamento.SCHEDULED },
+        data: { status: StatusAgendamento.COMPLETED },
+      });
+      expect(rejectionCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          rejection_reason: 'Sem motivo informado',
+        }),
+      });
+    });
+
+    it.each([
+      [false, 'spaces/abc', StatusAgendamento.CANCELLED],
+      [true, 'spaces/abc', StatusAgendamento.COMPLETED],
+      [
+        false,
+        'meeting-ready:claim:GOOGLE:spaces%2Fabc',
+        StatusAgendamento.CANCELLED,
+      ],
+    ])(
+      'com a sala aberta, encerra a reunião ao recusar (aconteceu: %s, sala %s)',
+      async (meetingHappened, calendarEventId, appointmentStatus) => {
+        const { service, appointmentUpdateMany, meetingSessionUpdateMany } =
+          rejectionService(
+            heldMeetingProcess(ProcessStatus.SCHEDULING, past, {
+              id: 'meeting-1',
+              calendar_event_id: calendarEventId,
+              started_at: past,
+              ended_at: null,
+            } as any),
+          );
+
+        await expect(
+          service.rejectProcess(
+            '99999999-9999-4999-8999-999999999999',
+            assignedSpecialistId,
+            undefined,
+            UserRole.SPECIALIST,
+            null,
+            undefined,
+            meetingHappened,
+          ),
+        ).resolves.toEqual(
+          expect.objectContaining({ status: ProcessStatus.REJECTED }),
+        );
+        expect(meetingSessionUpdateMany).toHaveBeenCalledWith({
+          where: { id: 'meeting-1', ended_at: null },
+          data: {
+            ended_at: expect.any(Date),
+            ended_by_id: assignedSpecialistId,
+          },
+        });
+        expect(appointmentUpdateMany).toHaveBeenCalledWith(
+          expect.objectContaining({ data: { status: appointmentStatus } }),
+        );
+      },
+    );
+
+    it('não recusa enquanto a sala está sendo criada', async () => {
+      const { service, processUpdateMany } = rejectionService(
+        heldMeetingProcess(ProcessStatus.SCHEDULING, past, {
+          id: 'meeting-1',
+          calendar_event_id: 'meeting-init:claim',
+          started_at: new Date(),
+          ended_at: null,
+        } as any),
+      );
+
+      await expect(
+        service.rejectProcess(
+          '99999999-9999-4999-8999-999999999999',
+          assignedSpecialistId,
+          undefined,
+          UserRole.SPECIALIST,
+          null,
+          undefined,
+          false,
+        ),
+      ).rejects.toThrow('Encerre a reunião');
+      expect(processUpdateMany).not.toHaveBeenCalled();
+    });
+
+    it.each([ProcessStatus.NEGOTIATION, ProcessStatus.DOCUMENTATION])(
+      'exige encerrar a reunião em andamento em %s mesmo com o horário passado',
+      async (status) => {
+        const { service, processUpdateMany, appointmentUpdateMany } =
+          rejectionService(
+            heldMeetingProcess(status, past, { ended_at: null }),
           );
 
         await expect(
@@ -2816,27 +3110,11 @@ describe('ProcessesService — autorização centralizada de processos', () => {
             undefined,
             UserRole.SPECIALIST,
           ),
-        ).rejects.toThrow(message);
+        ).rejects.toThrow('Encerre a reunião');
         expect(processUpdateMany).not.toHaveBeenCalled();
         expect(appointmentUpdateMany).not.toHaveBeenCalled();
       },
     );
-
-    it('exige encerrar a reunião em andamento mesmo com o horário passado', async () => {
-      const { service, processUpdateMany } = rejectionService(
-        heldMeetingProcess(ProcessStatus.NEGOTIATION, past, { ended_at: null }),
-      );
-
-      await expect(
-        service.rejectProcess(
-          '99999999-9999-4999-8999-999999999999',
-          assignedSpecialistId,
-          undefined,
-          UserRole.SPECIALIST,
-        ),
-      ).rejects.toThrow('Encerre a reunião');
-      expect(processUpdateMany).not.toHaveBeenCalled();
-    });
   });
 
   it('remove claim de inicialização vencido sob lock e permite rejeitar', async () => {
@@ -3210,7 +3488,7 @@ describe('ProcessesService.cancelAppointment — serialização canônica', () =
         id: 'appointment-1',
         client_id: clientId,
         specialist_id: specialistId,
-        status: StatusAgendamento.SCHEDULED,
+        status: StatusAgendamento.PENDING,
         appointment_datetime: new Date('2099-01-01T10:00:00.000Z'),
       },
       client: {
@@ -3286,55 +3564,58 @@ describe('ProcessesService.cancelAppointment — serialização canônica', () =
     });
   });
 
-  it('não apaga processo SCHEDULING quando o appointment já está COMPLETED', async () => {
-    const process = {
-      id: 'process-1',
-      client_id: clientId,
-      specialist_id: specialistId,
-      status: ProcessStatus.SCHEDULING,
-      updated_at: new Date('2026-01-01T00:00:00.000Z'),
-      appointment_id: 'appointment-1',
-      appointment: {
-        id: 'appointment-1',
+  it.each([StatusAgendamento.SCHEDULED, StatusAgendamento.COMPLETED])(
+    'não apaga processo SCHEDULING quando o appointment já está %s',
+    async (appointmentStatus) => {
+      const process = {
+        id: 'process-1',
         client_id: clientId,
         specialist_id: specialistId,
-        status: StatusAgendamento.COMPLETED,
-      },
-      client: { id: clientId },
-      specialist: { id: specialistId },
-      car: null,
-      boat: null,
-      aircraft: null,
-    };
-    const processClaim = jest.fn();
-    const processDelete = jest.fn();
-    const appointmentDelete = jest.fn();
-    const historyDelete = jest.fn();
-    const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([{ locked: null }]),
-      process: {
-        findUnique: jest.fn().mockResolvedValue(process),
-        updateMany: processClaim,
-        delete: processDelete,
-      },
-      appointment: { delete: appointmentDelete },
-      processStatusHistory: { deleteMany: historyDelete },
-    };
-    const prisma = {
-      process: { findUnique: jest.fn().mockResolvedValue(process) },
-      $transaction: jest.fn(async (callback) => callback(tx)),
-    } as any;
-    const service = new ProcessesService(prisma, {} as any);
+        status: ProcessStatus.SCHEDULING,
+        updated_at: new Date('2026-01-01T00:00:00.000Z'),
+        appointment_id: 'appointment-1',
+        appointment: {
+          id: 'appointment-1',
+          client_id: clientId,
+          specialist_id: specialistId,
+          status: appointmentStatus,
+        },
+        client: { id: clientId },
+        specialist: { id: specialistId },
+        car: null,
+        boat: null,
+        aircraft: null,
+      };
+      const processClaim = jest.fn();
+      const processDelete = jest.fn();
+      const appointmentDelete = jest.fn();
+      const historyDelete = jest.fn();
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ locked: null }]),
+        process: {
+          findUnique: jest.fn().mockResolvedValue(process),
+          updateMany: processClaim,
+          delete: processDelete,
+        },
+        appointment: { delete: appointmentDelete },
+        processStatusHistory: { deleteMany: historyDelete },
+      };
+      const prisma = {
+        process: { findUnique: jest.fn().mockResolvedValue(process) },
+        $transaction: jest.fn(async (callback) => callback(tx)),
+      } as any;
+      const service = new ProcessesService(prisma, {} as any);
 
-    await expect(
-      service.cancelAppointment(process.id, clientId),
-    ).rejects.toThrow(
-      'Apenas agendamentos pendentes ou agendados podem ser cancelados',
-    );
+      await expect(
+        service.cancelAppointment(process.id, clientId),
+      ).rejects.toThrow(
+        'Apenas agendamentos ainda não confirmados podem ser cancelados',
+      );
 
-    expect(processClaim).not.toHaveBeenCalled();
-    expect(historyDelete).not.toHaveBeenCalled();
-    expect(processDelete).not.toHaveBeenCalled();
-    expect(appointmentDelete).not.toHaveBeenCalled();
-  });
+      expect(processClaim).not.toHaveBeenCalled();
+      expect(historyDelete).not.toHaveBeenCalled();
+      expect(processDelete).not.toHaveBeenCalled();
+      expect(appointmentDelete).not.toHaveBeenCalled();
+    },
+  );
 });

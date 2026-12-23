@@ -697,13 +697,14 @@ Controller: `backend/src/features/processes/processes.controller.ts`
 - `PATCH /processes/:id/reject`
   - Payload: `RejectProcessDto`
   - Resposta: processo rejeitado
-  - Regra: bloqueado com agendamento em aberto ou reunião ativa. Em `SCHEDULING`, cancele o agendamento; nas etapas seguintes, a recusa é liberada quando a reunião foi encerrada ou o horário marcado passou, e o agendamento é concluído junto
+  - Regra: bloqueado com agendamento em aberto ou reunião ativa. Em `SCHEDULING`, um agendamento `PENDING` precisa ser cancelado antes; se ele já foi confirmado e a reunião não foi encerrada, só o especialista (ou o admin que o representa) recusa, depois do horário marcado, e precisa enviar `meeting_happened`: `false` cancela o agendamento (`CANCELLED`), `true` o conclui (`COMPLETED`). Se a sala estiver aberta, a recusa a encerra. Nas etapas seguintes, a recusa é liberada quando a reunião foi encerrada ou o horário marcado passou, e o agendamento é concluído junto
 - `POST /processes/:id/confirm-appointment`
   - Payload: vazio
   - Resposta: transição de estado para negociação
 - `POST /processes/:id/cancel-appointment`
   - Payload: vazio
   - Resposta: cancelamento com limpeza de vínculo de agenda/processo
+  - Regra: só para agendamento `PENDING`, porque apaga o processo e o agendamento. Depois de confirmado, use `PATCH /processes/:id/reject`
 
 ## 4.8 Appointments + Calendly
 Controllers:
@@ -752,6 +753,7 @@ Controllers:
 - `PUT /appointments/:id/status`
   - Payload: `UpdateAppointmentStatusDto`
   - Resposta: status atualizado
+  - Regra: `CANCELLED` só a partir de `PENDING`
 - `POST /appointments/pending`
   - payload:
 ```json

@@ -58,6 +58,7 @@ function renderCard(
     isExpanded?: boolean;
     onStatusUpdated?: () => void;
     onUploadDocuments?: () => void;
+    adminJourney?: boolean;
   } = {},
 ) {
   return render(
@@ -479,6 +480,127 @@ describe("ProcessCard appointment time actions", () => {
     },
   );
 
+  describe("confirmed appointment whose meeting did not happen", () => {
+    const noShow: Process = {
+      ...baseProcess,
+      appointment_status: "SCHEDULED",
+      appointment_datetime: "2026-01-01T10:00:00.000Z",
+    };
+
+    it("lets the specialist reject after the scheduled time", async () => {
+      renderCard(noShow);
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Recusar processo" }),
+      );
+      expect(screen.getByText(/A reunião não aconteceu\?/)).toBeTruthy();
+      const submit = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Confirmar Rejeição",
+      });
+      expect(submit.disabled).toBe(true);
+      fireEvent.click(screen.getByLabelText("Não aconteceu"));
+      fireEvent.click(submit);
+      await waitFor(() =>
+        expect(rejectProcess).toHaveBeenCalledWith(noShow.id, undefined, false),
+      );
+    });
+
+    it("lets the specialist reject with the room still open", async () => {
+      vi.mocked(getMeetingByProcess).mockResolvedValue({
+        id: "meeting-active",
+        process_id: baseProcess.id,
+        meet_link: "https://meet.example/active",
+        started_at: "2026-01-01T10:00:00.000Z",
+        ended_at: null,
+        is_active: true,
+      });
+      renderCard(noShow);
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Recusar processo" }),
+      );
+      fireEvent.click(screen.getByLabelText(/^Aconteceu/));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirmar Rejeição" }),
+      );
+      await waitFor(() =>
+        expect(rejectProcess).toHaveBeenCalledWith(noShow.id, undefined, true),
+      );
+    });
+
+    it("requires a reason, and lets it be typed, in the admin journey", async () => {
+      renderCard(noShow, { adminJourney: true });
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Recusar processo" }),
+      );
+      const reason = screen.getByLabelText<HTMLTextAreaElement>(
+        /Motivo da Rejeição/i,
+      );
+      const submit = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Confirmar Rejeição",
+      });
+      expect(reason.disabled).toBe(false);
+      expect(submit.disabled).toBe(true);
+
+      fireEvent.change(reason, { target: { value: "Cliente não compareceu" } });
+      expect(submit.disabled).toBe(true);
+      fireEvent.click(screen.getByLabelText("Não aconteceu"));
+      fireEvent.click(submit);
+      await waitFor(() =>
+        expect(rejectProcess).toHaveBeenCalledWith(
+          noShow.id,
+          "Cliente não compareceu",
+          false,
+        ),
+      );
+    });
+
+    it.each([
+      ["to the client", {}, { isClientView: true }, null],
+      [
+        "before the scheduled time",
+        { appointment_datetime: "2099-09-20T17:30:00.000Z" },
+        {},
+        null,
+      ],
+      [
+        "to the client while the meeting is open",
+        {},
+        { isClientView: true },
+        {
+          id: "meeting-active",
+          process_id: baseProcess.id,
+          meet_link: "https://meet.example/active",
+          started_at: "2026-01-01T10:00:00.000Z",
+          ended_at: null,
+          is_active: true,
+        },
+      ],
+    ])("does not offer it %s", async (_label, overrides, props, meeting) => {
+      vi.mocked(getMeetingByProcess).mockResolvedValue(meeting);
+      renderCard({ ...noShow, ...overrides }, props);
+
+      await waitFor(() => expect(getMeetingByProcess).toHaveBeenCalledOnce());
+      await act(async () => {});
+      expect(
+        screen.queryByRole("button", { name: "Recusar processo" }),
+      ).toBeNull();
+      expect(screen.queryByText(/A reunião não aconteceu\?/)).toBeNull();
+    });
+
+    it("stops announcing the meeting once its appointment is cancelled", async () => {
+      renderCard({
+        ...noShow,
+        status: "REJECTED",
+        appointment_status: "CANCELLED",
+      });
+
+      await act(async () => {});
+      expect(screen.queryByText(/Reunião agendada para/)).toBeNull();
+    });
+  });
+
   it("offers rejection for an early meeting already ended with the appointment still SCHEDULED", async () => {
     vi.mocked(getMeetingByProcess).mockResolvedValue({
       id: "meeting-ended",
@@ -726,6 +848,7 @@ describe("ProcessCard appointment time actions", () => {
     expect(rejectProcess).toHaveBeenCalledWith(
       baseProcess.id,
       "Cliente desistiu",
+      undefined,
     );
     expect((screen.getByLabelText(/Motivo da Rejeição/i) as HTMLTextAreaElement).disabled).toBe(true);
     expect(onStatusUpdated).not.toHaveBeenCalled();
